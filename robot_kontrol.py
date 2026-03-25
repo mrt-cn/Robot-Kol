@@ -102,7 +102,6 @@ class RobotControlApp:
             messagebox.showerror("Hata", f"Bağlantı kurulamadı: {e}")
 
     def read_serial(self):
-        """Arduino'dan gelen verileri analiz eder."""
         while self.running:
             if self.serial_conn and self.serial_conn.is_open:
                 try:
@@ -112,33 +111,30 @@ class RobotControlApp:
                         dist = parts[1]
                         r, g, b = int(parts[2]), int(parts[3]), int(parts[4])
                         
-                        # Arayüzü güncelle
                         self.lbl_dist.config(text=f"Mesafe: {dist} mm")
                         self.lbl_rgb.config(text=f"RGB: ({r}, {g}, {b})")
                         
-                        # Renk Normalizasyonu ve Kutu Rengi
-                        # Not: Sarı küpler R ve G değerlerini yüksek verecektir[cite: 151].
-                        nr = min(r // 5, 255)
-                        ng = min(g // 5, 255)
-                        nb = min(b // 5, 255)
-                        hex_color = f'#{nr:02x}{ng:02x}{nb:02x}'
-                        self.color_display.config(bg=hex_color)
-                        
-                        # Renk Karar Mantığı (Kalibrasyon Gerektirebilir)
-                        if r > g * 1.5 and r > b * 1.5:
-                            c_name = "KIRMIZI NESNE"
-                        elif b > r * 1.2 and b > g * 1.1:
-                            c_name = "MAVİ NESNE"
-                        elif r > 30 and g > 30 and b < 20:
-                            c_name = "SARI KÜP (BOŞ)"
-                        else:
-                            c_name = "ORTAM/BELİRSİZ"
-                        
-                        self.lbl_color_text.config(text=f"Algılanan: {c_name}")
-                except:
-                    pass
-            time.sleep(0.05)
+                        # Görsel kutu güncelleme
+                        nr, ng, nb = min(r // 4, 255), min(g // 4, 255), min(b // 4, 255)
+                        self.color_display.config(bg=f'#{nr:02x}{ng:02x}{nb:02x}')
 
+                        # --- RENK KARAR MANTIĞI (BU BLOK İÇERİDE OLMALI) ---
+                        total = r + g + b
+                        if total > 50:
+                            # Mavi eşiği sarı küp üzerinde düşük kalır, %22 iyi bir orandır
+                            if (b / total) * 100 > 22:
+                                c_name = "MAVİ NESNE"
+                            # Kırmızı, sarı zeminden (G) en az %25 daha baskın olmalı
+                            elif r > g * 1.25:
+                                c_name = "KIRMIZI NESNE"
+                            else:
+                                c_name = "NESNE YOK / BELİRSİZ"
+                            
+                            self.lbl_color_text.config(text=f"Algılanan: {c_name}")
+                except Exception as e:
+                    # Hata varsa konsola yazdır ki görebilelim
+                    print(f"Hata: {e}") 
+            time.sleep(0.05)
     def send_angle(self, ch, val):
         if self.serial_conn and self.serial_conn.is_open:
             komut = f"{ch}:{val}\n"
