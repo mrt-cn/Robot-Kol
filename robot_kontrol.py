@@ -2,20 +2,20 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import serial
 import serial.tools.list_ports
-import time
 import threading
+import time
 
 class RobotControlApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("🤖 My Kolej - Robotik Kol Kontrol Ünitesi")
-        self.root.geometry("600x950")
-        self.root.configure(bg="#f0f0f0")
+        self.root.title("🤖 My Kolej - Profesyonel Robot Kontrol Ünitesi")
+        self.root.geometry("750x950")
+        self.root.configure(bg="#f4f4f4")
         
         self.serial_conn = None
         self.running = True
 
-        # --- BAŞLIK ---
+        # --- ÜST BAŞLIK ---
         header = tk.Frame(root, bg="#1e3d59", pady=10)
         header.pack(fill="x")
         tk.Label(header, text="MY KOLEJ ROBOTİK SİSTEMLER", font=("Helvetica", 16, "bold"), fg="white", bg="#1e3d59").pack()
@@ -24,82 +24,98 @@ class RobotControlApp:
         # --- BAĞLANTI PANELİ ---
         conn_frame = tk.LabelFrame(root, text=" Bağlantı Ayarları ", padx=10, pady=10)
         conn_frame.pack(fill="x", padx=20, pady=10)
-        
-        self.port_combo = ttk.Combobox(conn_frame, values=self.get_ports())
+        self.port_combo = ttk.Combobox(conn_frame, values=[p.device for p in serial.tools.list_ports.comports()])
         self.port_combo.pack(side="left", padx=5)
-        
-        self.btn_connect = tk.Button(conn_frame, text="Bağlan", bg="#2ecc71", fg="white", 
-                                     font=("bold"), width=15, command=self.connect_serial)
+        self.btn_connect = tk.Button(conn_frame, text="Bağlan", bg="#2ecc71", fg="white", font=("bold"), command=self.connect_serial)
         self.btn_connect.pack(side="left", padx=5)
 
-        # --- CANLI SENSÖR PANELİ ---
-        sensor_frame = tk.LabelFrame(root, text=" Canlı Sensör Verileri (Gözlem) ", padx=10, pady=10, fg="#d9534f")
-        sensor_frame.pack(fill="x", padx=20, pady=5)
+        # --- TAB SİSTEMİ ---
+        self.notebook = ttk.Notebook(root)
+        self.tab1 = ttk.Frame(self.notebook) # Manuel Kontrol
+        self.tab2 = ttk.Frame(self.notebook) # Otomasyon Ayarları
+        self.notebook.add(self.tab1, text=' 🕹️ Manuel Kontrol ')
+        self.notebook.add(self.tab2, text=' ⚙️ Otomasyon Ayarları ')
+        self.notebook.pack(expand=1, fill="both", padx=10, pady=5)
+
+        # --- TAB 1: MANUEL KONTROL VE SENSÖRLER ---
+        self.setup_manual_tab()
+
+        # --- TAB 2: OTOMASYON AYARLARI ---
+        self.setup_auto_tab()
+
+    def setup_manual_tab(self):
+        # Canlı Sensör Paneli
+        sensor_frame = tk.LabelFrame(self.tab1, text=" Canlı Sensör Verileri ", padx=10, pady=10, fg="#d9534f")
+        sensor_frame.pack(fill="x", padx=10, pady=5)
         
-        self.lbl_dist = tk.Label(sensor_frame, text="Mesafe: -- mm", font=("Courier", 14, "bold"), fg="#333")
+        self.lbl_dist = tk.Label(sensor_frame, text="Mesafe: -- mm", font=("Courier", 14, "bold"))
         self.lbl_dist.pack(anchor="w")
-        
         self.lbl_color_text = tk.Label(sensor_frame, text="Algılanan Nesne: --", font=("Courier", 12, "bold"), fg="blue")
         self.lbl_color_text.pack(anchor="w")
-        
-        self.lbl_rgb = tk.Label(sensor_frame, text="RGB Değerleri: (0, 0, 0)", font=("Courier", 10))
-        self.lbl_rgb.pack(anchor="w")
-        
-        self.color_display = tk.Canvas(sensor_frame, width=100, height=30, bg="gray", highlightthickness=1)
+        self.color_display = tk.Canvas(sensor_frame, width=100, height=25, bg="gray", highlightthickness=1)
         self.color_display.pack(anchor="w", pady=5)
 
-        # --- MANUEL KONTROL (6 EKSEN) ---
-        slider_frame = tk.LabelFrame(root, text=" Manuel Eksen Kontrolü & Kalibrasyon ", padx=10, pady=10)
-        slider_frame.pack(fill="both", padx=20, pady=5, expand=True)
+        # 6 Eksen Sliderlar
+        slider_frame = tk.LabelFrame(self.tab1, text=" Manuel Eksen Kalibrasyonu ", padx=10, pady=10)
+        slider_frame.pack(fill="both", padx=10, pady=5, expand=True)
         
         self.sliders = {}
-        # MEB Kılavuzu 2.4 maddesine göre eklemli tip (articulated) robot eksenleri 
         kanallar = [
-            (0, "Taban Dönüş (Eksen 1)", 90),
-            (1, "Omuz Eğimi (Eksen 2)", 120),
-            (2, "Dirsek Eğimi (Eksen 3)", 70),
-            (3, "Bilek Rotasyon (Eksen 4)", 90),
-            (4, "Bilek Pitch (Eksen 5)", 90),
-            (5, "Kıskaç (Gripper)", 124) # Kıskaç serbestlik derecesi sayılmaz [cite: 99]
+            (0, "Taban Dönüş", 90), (1, "Omuz Eğimi", 120), (2, "Dirsek Eğimi", 70),
+            (3, "Bilek Rotasyon", 67), (4, "Bilek Pitch", 72), (5, "Kıskaç (Gripper)", 150)
         ]
-        
         for ch, name, start in kanallar:
-            lbl = tk.Label(slider_frame, text=name, font=("Helvetica", 9, "bold"))
-            lbl.pack(anchor="w")
-            
-            s = tk.Scale(slider_frame, from_=0, to=180, orient="horizontal", 
-                         length=520, troughcolor="#ddd", activebackground="#1e3d59")
+            tk.Label(slider_frame, text=name, font=("Helvetica", 9, "bold")).pack(anchor="w")
+            s = tk.Scale(slider_frame, from_=0, to=180, orient="horizontal", length=650, troughcolor="#eee")
             s.set(start)
             s.pack(pady=2)
-            # Fare bırakıldığında veri gönderilir (Ağı trafiğini azaltmak için)
             s.bind("<ButtonRelease-1>", lambda e, c=ch, val=s: self.send_angle(c, val.get()))
             self.sliders[ch] = s
 
-        # --- OTONOM BAŞLATMA ---
-        self.btn_auto = tk.Button(root, text="🚀 OTOMASYONU BAŞLAT", font=("Helvetica", 14, "bold"),
-                                  bg="#1e3d59", fg="white", height=2, command=self.start_automation)
-        self.btn_auto.pack(fill="x", padx=20, pady=15)
+    def setup_auto_tab(self):
+        # Koordinat Girişleri
+        tk.Label(self.tab2, text="Otomasyon Koordinatlarını Düzenle (T, O, D, BR, BP, K)", font=("bold")).pack(pady=10)
+        
+        self.entries = {}
+        points = ["Küp 1", "Küp 2", "Küp 3", "Kutu 1", "Kutu 2", "Kutu 3", "Dönüş (Güvenli)"]
+        
+        default_vals = [
+            "95,3,173,67,58,10",     # Küp 1 (Kıskaç 10 yapıldı, daha sıkı tutar)
+            "83,32,107,67,81,10",    # Küp 2
+            "74,3,173,67,64,10",     # Küp 3
+            "162,61,81,67,77,150",   # Kutu 1
+            "14,56,85,67,81,150",    # Kutu 2
+            "180,55,89,67,64,150",   # Kutu 3
+            "90,95,100,67,72,150"    # Dönüş (Omuz 95, Dirsek 100 yapıldı - Yüksek ve Güvenli Uçuş)
+        ]
 
-    def get_ports(self):
-        return [port.device for port in serial.tools.list_ports.comports()]
+        for i, point in enumerate(points):
+            f = tk.Frame(self.tab2); f.pack(fill="x", padx=20, pady=3)
+            tk.Label(f, text=point, width=15, anchor="w").pack(side="left")
+            ent = tk.Entry(f, width=45, font=("Courier", 10))
+            ent.insert(0, default_vals[i]); ent.pack(side="left", padx=5)
+            self.entries[i] = ent
+
+        self.btn_save = tk.Button(self.tab2, text="💾 DEĞERLERİ ARDUINO'YA GÖNDER", bg="#f0ad4e", fg="white", 
+                                  font=("bold"), command=self.update_coords)
+        self.btn_save.pack(pady=15)
+
+        # Kontrol Butonları
+        btn_box = tk.Frame(self.tab2); btn_box.pack(pady=20)
+        self.btn_start = tk.Button(btn_box, text="🚀 OTOMASYONU BAŞLAT", bg="#1e3d59", fg="white", 
+                                   font=("Helvetica", 14, "bold"), width=25, height=2, command=self.start_automation)
+        self.btn_start.pack(side="left", padx=10)
+        
+        self.btn_stop = tk.Button(btn_box, text="🛑 DURDUR", bg="#d9534f", fg="white", 
+                                  font=("Helvetica", 14, "bold"), width=15, height=2, command=self.stop_automation)
+        self.btn_stop.pack(side="left", padx=10)
 
     def connect_serial(self):
-        if self.serial_conn and self.serial_conn.is_open:
-            self.serial_conn.close()
-            self.btn_connect.config(text="Bağlan", bg="#2ecc71")
-            return
-
-        port = self.port_combo.get()
-        if not port:
-            messagebox.showwarning("Uyarı", "Lütfen bir COM port seçin!")
-            return
-
         try:
-            self.serial_conn = serial.Serial(port, 115200, timeout=0.1)
+            self.serial_conn = serial.Serial(self.port_combo.get(), 115200, timeout=0.1)
             self.btn_connect.config(text="Bağlantıyı Kes", bg="#d9534f")
             threading.Thread(target=self.read_serial, daemon=True).start()
-        except Exception as e:
-            messagebox.showerror("Hata", f"Bağlantı kurulamadı: {e}")
+        except Exception as e: messagebox.showerror("Hata", str(e))
 
     def read_serial(self):
         while self.running:
@@ -107,55 +123,42 @@ class RobotControlApp:
                 try:
                     line = self.serial_conn.readline().decode('utf-8').strip()
                     if line.startswith("SENSORS:"):
-                        parts = line.split(":")
-                        dist = parts[1]
-                        r, g, b = int(parts[2]), int(parts[3]), int(parts[4])
-                        
+                        p = line.split(":")
+                        dist, r, g, b = p[1], int(p[2]), int(p[3]), int(p[4])
                         self.lbl_dist.config(text=f"Mesafe: {dist} mm")
-                        self.lbl_rgb.config(text=f"RGB: ({r}, {g}, {b})")
                         
-                        # Görsel kutu güncelleme
-                        nr, ng, nb = min(r // 4, 255), min(g // 4, 255), min(b // 4, 255)
-                        self.color_display.config(bg=f'#{nr:02x}{ng:02x}{nb:02x}')
-
-                        # --- RENK KARAR MANTIĞI (BU BLOK İÇERİDE OLMALI) ---
                         total = r + g + b
+                        c_name = "NESNE YOK"
                         if total > 50:
-                            # Mavi eşiği sarı küp üzerinde düşük kalır, %22 iyi bir orandır
-                            if (b / total) * 100 > 22:
-                                c_name = "MAVİ NESNE"
-                            # Kırmızı, sarı zeminden (G) en az %25 daha baskın olmalı
-                            elif r > g * 1.25:
-                                c_name = "KIRMIZI NESNE"
-                            else:
-                                c_name = "NESNE YOK / BELİRSİZ"
-                            
-                            self.lbl_color_text.config(text=f"Algılanan: {c_name}")
-                except Exception as e:
-                    # Hata varsa konsola yazdır ki görebilelim
-                    print(f"Hata: {e}") 
+                            if (b / total) * 100 > 22: c_name = "MAVİ NESNE"
+                            elif r > g * 1.25: c_name = "KIRMIZI NESNE"
+                        self.lbl_color_text.config(text=f"Algılanan: {c_name}")
+                        self.color_display.config(bg=f'#{min(r//4,255):02x}{min(g//4,255):02x}{min(b//4,255):02x}')
+                except: pass
             time.sleep(0.05)
+
     def send_angle(self, ch, val):
-        if self.serial_conn and self.serial_conn.is_open:
-            komut = f"{ch}:{val}\n"
-            self.serial_conn.write(komut.encode())
+        if self.serial_conn: self.serial_conn.write(f"{ch}:{val}\n".encode())
+
+    def update_coords(self):
+        if self.serial_conn:
+            for i in range(7):
+                self.serial_conn.write(f"SET_POS:{i}:{self.entries[i].get()}\n".encode())
+                time.sleep(0.05)
+            messagebox.showinfo("Bilgi", "Koordinatlar başarıyla güncellendi!")
 
     def start_automation(self):
-        if self.serial_conn and self.serial_conn.is_open:
-            self.serial_conn.write(b"START\n")
-            print("🚀 Otonom görev tetiklendi!")
-        else:
-            messagebox.showwarning("Bağlantı Yok", "Lütfen önce robota bağlanın!")
+        if self.serial_conn: self.serial_conn.write(b"START\n")
+
+    def stop_automation(self):
+        if self.serial_conn: self.serial_conn.write(b"STOP\n")
 
 if __name__ == "__main__":
     root = tk.Tk()
     app = RobotControlApp(root)
-    
-    def on_closing():
+    def close():
         app.running = False
-        if app.serial_conn:
-            app.serial_conn.close()
+        if app.serial_conn: app.serial_conn.close()
         root.destroy()
-
-    root.protocol("WM_DELETE_WINDOW", on_closing)
+    root.protocol("WM_DELETE_WINDOW", close)
     root.mainloop()
