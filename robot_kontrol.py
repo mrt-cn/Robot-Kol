@@ -4,22 +4,76 @@ import serial
 import serial.tools.list_ports
 import threading
 import time
+import os
+import sys
+
+def get_resource_path(relative_path):
+    """ PyInstaller exe'si içindeki veya normal dizindeki dosyaları doğru yoldan alır """
+    try:
+        base_path = sys._MEIPASS
+    except Exception:
+        base_path = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(base_path, relative_path)
 
 class RobotControlApp:
     def __init__(self, root):
         self.root = root
         self.root.title("🤖 My Kolej - Profesyonel Robot Kontrol Ünitesi")
-        self.root.geometry("750x950")
+        
+        # Ekran boyutunu alıp ona göre maksimum yükseklik belirleyelim
+        screen_width = root.winfo_screenwidth()
+        screen_height = root.winfo_screenheight()
+        
+        # Eğer ekran çok küçükse yüksekliği 650'ye kadar düşür, değilse en fazla 850 yap
+        app_height = min(850, screen_height - 100) 
+        self.root.geometry(f"750x{app_height}")
+        
         self.root.configure(bg="#f4f4f4")
         
         self.serial_conn = None
         self.running = True
 
         # --- ÜST BAŞLIK ---
-        header = tk.Frame(root, bg="#1e3d59", pady=10)
+        # Üst bandı beyaz yaparak logoyla (beyaz arka planlı) kusursuz birleşmesini sağlıyoruz
+        header = tk.Frame(root, bg="white", pady=2)
         header.pack(fill="x")
-        tk.Label(header, text="MY KOLEJ ROBOTİK SİSTEMLER", font=("Helvetica", 16, "bold"), fg="white", bg="#1e3d59").pack()
-        tk.Label(header, text="MEB ROBOT 2026 - ENDÜSTRİYEL KOL", font=("Helvetica", 10), fg="#ffc13b", bg="#1e3d59").pack()
+
+        # Sol, Orta, Sağ diye 3 bölüme ayırıyoruz
+        left_frame = tk.Frame(header, bg="white")
+        left_frame.pack(side="left", padx=20)
+
+        right_frame = tk.Frame(header, bg="white")
+        right_frame.pack(side="right", padx=20)
+
+        title_frame = tk.Frame(header, bg="white")
+        title_frame.pack(expand=True)
+
+        # Sol Tarafa -> Kurum Logosu (logo.png)
+        try:
+            from PIL import Image, ImageTk
+            pil_img1 = Image.open(get_resource_path("logo.png"))
+            pil_img1.thumbnail((110, 110), Image.Resampling.LANCZOS)
+            self.logo_img = ImageTk.PhotoImage(pil_img1)
+            tk.Label(left_frame, image=self.logo_img, bg="white").pack()
+        except Exception as e: 
+            print(f"1. Resim (logo.png) yüklenirken hata: {e}")
+
+        # Sağ Tarafa -> Takım Logosu (takim_logo.png veya jpg vs.)
+        try:
+            from PIL import Image, ImageTk
+            pil_img2 = Image.open(get_resource_path("takim_logo.png"))
+            pil_img2.thumbnail((110, 110), Image.Resampling.LANCZOS)
+            self.team_logo_img = ImageTk.PhotoImage(pil_img2)
+            tk.Label(right_frame, image=self.team_logo_img, bg="white").pack()
+        except Exception as e:
+            print(f"2. Resim (takim_logo.png) yüklenirken hata: {e}")
+
+        # Logoda "My Kolej" yazdığı için isim tekrarından kaçınıp daha temiz bir başlık yazıyoruz
+        tk.Label(title_frame, text="ROBOTİK SİSTEMLER KONTROL PANELİ", font=("Helvetica", 16, "bold"), fg="#1e3d59", bg="white").pack()
+        tk.Label(title_frame, text="MEB ROBOT 2026 - ENDÜSTRİYEL KOL", font=("Helvetica", 10, "bold"), fg="#d9534f", bg="white").pack(pady=(2, 0))
+
+        # Başlığın altını ayıran kurumsal kırmızı bir çizgi
+        tk.Frame(root, bg="#d9534f", height=3).pack(fill="x")
 
         # --- BAĞLANTI PANELİ ---
         conn_frame = tk.LabelFrame(root, text=" Bağlantı Ayarları ", padx=10, pady=10)
