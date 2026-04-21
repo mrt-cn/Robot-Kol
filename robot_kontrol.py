@@ -102,27 +102,49 @@ class RobotControlApp:
         sensor_frame = tk.LabelFrame(self.tab1, text=" Canlı Sensör Verileri ", padx=10, pady=10, fg="#d9534f")
         sensor_frame.pack(fill="x", padx=10, pady=5)
         
-        self.lbl_dist = tk.Label(sensor_frame, text="Mesafe: -- mm", font=("Courier", 14, "bold"))
+        # Sensör verilerini yan yana koyalım (Dikey alanı daraltır)
+        sensor_left = tk.Frame(sensor_frame)
+        sensor_left.pack(side="left", fill="x", expand=True)
+        
+        sensor_right = tk.Frame(sensor_frame)
+        sensor_right.pack(side="right", fill="x", expand=True)
+        
+        self.lbl_dist = tk.Label(sensor_left, text="Mesafe: -- mm", font=("Courier", 14, "bold"))
         self.lbl_dist.pack(anchor="w")
-        self.lbl_color_text = tk.Label(sensor_frame, text="Algılanan Nesne: --", font=("Courier", 12, "bold"), fg="blue")
-        self.lbl_color_text.pack(anchor="w")
-        self.color_display = tk.Canvas(sensor_frame, width=100, height=25, bg="gray", highlightthickness=1)
-        self.color_display.pack(anchor="w", pady=5)
+        
+        self.lbl_color_text = tk.Label(sensor_right, text="Algılanan Nesne: --", font=("Courier", 12, "bold"), fg="blue")
+        self.lbl_color_text.pack(side="left", anchor="w")
+        self.color_display = tk.Canvas(sensor_right, width=80, height=25, bg="gray", highlightthickness=1)
+        self.color_display.pack(side="left", anchor="w", padx=10)
 
-        # 6 Eksen Sliderlar
+        # 6 Eksen Sliderlar - İKİ SÜTUN VE DAHA KOMPAKT YAPI (Çözünürlük Sorunu İçin)
         slider_frame = tk.LabelFrame(self.tab1, text=" Manuel Eksen Kalibrasyonu ", padx=10, pady=10)
         slider_frame.pack(fill="both", padx=10, pady=5, expand=True)
         
+        slider_frame.columnconfigure(0, weight=1)
+        slider_frame.columnconfigure(1, weight=1)
+        
         self.sliders = {}
+        # (kanal, isim, başlangıç_açı, max_açı)
+        # Taban servosu 190°'ye genişletildi (soldaki kutuya ulaşmak için)
+        # DİKKAT: Taban 360° dijital servo - 190'ın üzerine ÇIKMAYIN!
         kanallar = [
-            (0, "Taban Dönüş", 90), (1, "Omuz Eğimi", 120), (2, "Dirsek Eğimi", 70),
-            (3, "Bilek Rotasyon", 67), (4, "Bilek Pitch", 72), (5, "Kıskaç (Gripper)", 150)
+            (0, "Taban Dönüş", 90, 190), (1, "Omuz Eğimi", 120, 180), (2, "Dirsek Eğimi", 70, 180),
+            (3, "Bilek Rotasyon", 93, 180), (4, "Bilek Pitch", 122, 180), (5, "Kıskaç (Gripper)", 150, 180)
         ]
-        for ch, name, start in kanallar:
-            tk.Label(slider_frame, text=name, font=("Helvetica", 9, "bold")).pack(anchor="w")
-            s = tk.Scale(slider_frame, from_=0, to=180, orient="horizontal", length=650, troughcolor="#eee")
+        
+        # Formülü 2 Sütun, 3 Satır Olarak Güncelliyoruz
+        for i, (ch, name, start, max_angle) in enumerate(kanallar):
+            row = i // 2
+            col = i % 2
+            
+            f = tk.Frame(slider_frame)
+            f.grid(row=row, column=col, padx=10, pady=5, sticky="ew")
+            
+            tk.Label(f, text=name, font=("Helvetica", 9, "bold")).pack(anchor="w")
+            s = tk.Scale(f, from_=0, to=max_angle, orient="horizontal", length=300, troughcolor="#eee")
             s.set(start)
-            s.pack(pady=2)
+            s.pack(fill="x", pady=2)
             s.bind("<ButtonRelease-1>", lambda e, c=ch, val=s: self.send_angle(c, val.get()))
             self.sliders[ch] = s
 
@@ -134,13 +156,13 @@ class RobotControlApp:
         points = ["Küp 1", "Küp 2", "Küp 3", "Kutu 1", "Kutu 2", "Kutu 3", "Dönüş (Güvenli)"]
         
         default_vals = [
-            "95,3,173,67,58,10",     # Küp 1 (Kıskaç 10 yapıldı, daha sıkı tutar)
-            "83,32,107,67,81,10",    # Küp 2
-            "74,3,173,67,64,10",     # Küp 3
-            "162,61,81,67,77,150",   # Kutu 1
-            "14,56,85,67,81,150",    # Kutu 2
-            "180,55,89,67,64,150",   # Kutu 3
-            "90,95,100,67,72,150"    # Dönüş (Omuz 95, Dirsek 100 yapıldı - Yüksek ve Güvenli Uçuş)
+            "95,3,173,93,108,10",     # Küp 1  (BR:93, BP:108)
+            "83,32,107,93,131,10",    # Küp 2  (BR:93, BP:131)
+            "74,3,173,93,114,10",     # Küp 3  (BR:93, BP:114)
+            "162,61,81,93,127,150",   # Kutu 1 (BR:93, BP:127)
+            "14,56,85,93,131,150",    # Kutu 2 (BR:93, BP:131)
+            "180,55,89,93,114,150",   # Kutu 3 (BR:93, BP:114)
+            "90,95,100,93,122,150"    # Dönüş  (BR:93, BP:122)
         ]
 
         for i, point in enumerate(points):
@@ -175,20 +197,30 @@ class RobotControlApp:
         while self.running:
             if self.serial_conn and self.serial_conn.is_open:
                 try:
-                    line = self.serial_conn.readline().decode('utf-8').strip()
-                    if line.startswith("SENSORS:"):
-                        p = line.split(":")
-                        dist, r, g, b = p[1], int(p[2]), int(p[3]), int(p[4])
-                        self.lbl_dist.config(text=f"Mesafe: {dist} mm")
+                    raw_data = self.serial_conn.readline()
+                    if raw_data:
+                        line = raw_data.decode('utf-8').strip()
+                        print(f"Gelen Veri: {line}") # DEBUG İÇİN
                         
-                        total = r + g + b
-                        c_name = "NESNE YOK"
-                        if total > 50:
-                            if (b / total) * 100 > 22: c_name = "MAVİ NESNE"
-                            elif r > g * 1.25: c_name = "KIRMIZI NESNE"
-                        self.lbl_color_text.config(text=f"Algılanan: {c_name}")
-                        self.color_display.config(bg=f'#{min(r//4,255):02x}{min(g//4,255):02x}{min(b//4,255):02x}')
-                except: pass
+                        if line.startswith("SENS_ERR:COLOR"):
+                            self.lbl_color_text.config(text="HATA: RENK SENSÖRÜ", fg="red")
+                        elif line.startswith("SENS_ERR:DIST"):
+                            self.lbl_dist.config(text="HATA: MESAFE SENSÖRÜ", fg="red")
+                        elif line.startswith("SENSORS:"):
+                            p = line.split(":")
+                            if len(p) >= 5:
+                                dist, r, g, b = p[1], int(p[2]), int(p[3]), int(p[4])
+                                self.lbl_dist.config(text=f"Mesafe: {dist} mm", fg="black")
+                                
+                                total = r + g + b
+                                c_name = "NESNE YOK"
+                                if total > 50:
+                                    if (b / total) * 100 > 22: c_name = "MAVİ NESNE"
+                                    elif r > g * 1.25: c_name = "KIRMIZI NESNE"
+                                self.lbl_color_text.config(text=f"Algılanan: {c_name}", fg="blue")
+                                self.color_display.config(bg=f'#{min(r//4,255):02x}{min(g//4,255):02x}{min(b//4,255):02x}')
+                except Exception as e:
+                    print(f"Seri port okuma hatası: {e}")
             time.sleep(0.05)
 
     def send_angle(self, ch, val):
