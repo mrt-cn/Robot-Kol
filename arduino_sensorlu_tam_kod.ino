@@ -27,23 +27,77 @@ const int OFFSET[6] = {0, 0, 0, 26, 50, 0}; // T, O, D, BR, BP, K
 const int TABAN_MAX = 190;  // Güvenli üst sınır (varsayılan 180'di)
 
 // --- KOORDİNAT HAFIZASI ---
-// 7 adet durak (Küp1,2,3 - Kutu1,2,3 - Dönüş) x 6 servo
-// NOT: BR ve BP değerleri offset uygulanmış (fiziksel açı) olarak girilmiştir.
-int poses[7][6] = {
-  {95, 3, 173, 93, 108, 10},   // 0: Küp 1  (BR:67+26=93, BP:58+50=108)
-  {83, 32, 107, 93, 131, 10},  // 1: Küp 2  (BR:67+26=93, BP:81+50=131)
-  {74, 3, 173, 93, 114, 10},   // 2: Küp 3  (BR:67+26=93, BP:64+50=114)
-  {162, 61, 81, 93, 127, 150}, // 3: Kutu 1 (BR:67+26=93, BP:77+50=127)
-  {14, 56, 85, 93, 131, 150},  // 4: Kutu 2 (BR:67+26=93, BP:81+50=131)
-  {180, 55, 89, 93, 114, 150}, // 5: Kutu 3 (BR:67+26=93, BP:64+50=114)
-  {90, 95, 100, 93, 122, 150}  // 6: Dönüş  (BR:67+26=93, BP:72+50=122)
+// 19 Adet Konum x 5 Servo (T, O, D, BR, BP)
+// 0: Başlangıç
+// 1-9: Küpler
+// 10-13: Sağ Kutular (Kutu 1-4)
+// 14-17: Sol Kutular (Kutu 5-8)
+// 18: Dönüş
+int poses[19][5] = {
+  {90, 95, 100, 93, 122}, // 0
+  {95, 3, 173, 93, 108},  // 1
+  {83, 32, 107, 93, 131}, // 2
+  {74, 3, 173, 93, 114},  // 3
+  {74, 3, 173, 93, 114},  // 4
+  {74, 3, 173, 93, 114},  // 5
+  {74, 3, 173, 93, 114},  // 6
+  {74, 3, 173, 93, 114},  // 7
+  {74, 3, 173, 93, 114},  // 8
+  {74, 3, 173, 93, 114},  // 9
+  {162, 61, 81, 93, 127}, // 10
+  {14, 56, 85, 93, 131},  // 11
+  {180, 55, 89, 93, 114}, // 12
+  {180, 55, 89, 93, 114}, // 13
+  {162, 61, 81, 93, 127}, // 14
+  {14, 56, 85, 93, 131},  // 15
+  {180, 55, 89, 93, 114}, // 16
+  {180, 55, 89, 93, 114}, // 17
+  {90, 95, 100, 93, 122}  // 18
 };
+
+int speedLevel = 5;
+int gripperOpenA = 150;
+int gripperCloseA = 10;
+
+int boxColors[8] = {0}; // 0=Empty, 1=SmBlue, 2=BgBlue, 3=SmRed, 4=BgRed
+bool boxFull[8] = {false};
 
 int curA[6] = {90, 95, 100, 93, 122, 150}; // Başlangıç pozisyonu (kalibre edilmiş)
 bool stopFlag = false;
 
 // Sensör zamanlayıcısı
 unsigned long lastSensorTime = 0;
+
+float thresh_bb = 30.0;
+float thresh_sb = 22.0;
+float thresh_br = 2.0;
+float thresh_sr = 1.25;
+
+float b_thresh_bb = 28.0;
+float b_thresh_sb = 20.0;
+float b_thresh_br = 1.8;
+float b_thresh_sr = 1.1;
+
+int detectColor(uint16_t r, uint16_t g, uint16_t b, bool isBox) {
+    int total = r + g + b;
+    int minLight = 10; // En karanlık yerlerde bile okuma yapmak için çok düşük bir sınır
+    
+    if (total > minLight) {
+        float b_ratio = ((float)b / total) * 100.0;
+        float r_g_ratio = (g > 0) ? ((float)r / g) : 0.0;
+        
+        float t_bb = isBox ? b_thresh_bb : thresh_bb;
+        float t_sb = isBox ? b_thresh_sb : thresh_sb;
+        float t_br = isBox ? b_thresh_br : thresh_br;
+        float t_sr = isBox ? b_thresh_sr : thresh_sr;
+        
+        if (r_g_ratio > t_br) return 4; // Büyük Kırmızı
+        if (r_g_ratio > t_sr) return 3; // Küçük Kırmızı
+        if (b_ratio > t_bb) return 2; // Büyük Mavi
+        if (b_ratio > t_sb) return 1; // Küçük Mavi
+    }
+    return 0; // Bulunamadı veya boş
+}
 
 void setup() {
   Serial.begin(115200);
@@ -160,44 +214,104 @@ void loop() {
     // --- OTOMASYON BAŞLAT ---
     if (input == "START") {
       stopFlag = false;
-      int gOmuz = poses[6][1];   // Güvenli Omuz
-      int gDirsek = poses[6][2]; // Güvenli Dirsek
+      int gOmuz = poses[18][1];   // Güvenli Omuz (Dönüş)
+      int gDirsek = poses[18][2]; // Güvenli Dirsek
+      int dly = map(speedLevel, 1, 10, 35, 5); // 1 yavaş, 10 hızlı
 
-      for(int k=0; k<3; k++) { 
+      // AŞAMA 1: KUTU TARAMA
+      for(int i=0; i<8; i++) {
         if(stopFlag) break;
+        int kIdx = 10 + i;
+        araNoktaGit(poses[kIdx][0], gOmuz, gDirsek, poses[kIdx][3], poses[kIdx][4], gripperOpenA, dly);
+        delay(200);
+        yavasSur(kIdx, gripperOpenA, dly);
+        delay(500); 
+        
+        uint16_t r, g, b, c;
+        tcs.getRawData(&r, &g, &b, &c);
+        boxColors[i] = detectColor(r, g, b, true);
+        boxFull[i] = false;
+        
+        araNoktaGit(curA[0], gOmuz, gDirsek, curA[3], curA[4], gripperOpenA, dly);
+        delay(200);
+      }
 
-        // A. KÜPÜN ÜZERİNE GİT
-        araNoktaGit(poses[k][0], gOmuz, gDirsek, poses[k][3], poses[k][4], 150, 15);
+      // AŞAMA 2: KÜP TAŞIMA
+      for(int i=0; i<9; i++) {
+        if(stopFlag) break;
+        int cIdx = 1 + i;
+        
+        araNoktaGit(poses[cIdx][0], gOmuz, gDirsek, poses[cIdx][3], poses[cIdx][4], gripperOpenA, dly);
+        delay(200);
+        
+        yavasSur(cIdx, gripperOpenA, dly);
+        delay(500); 
+        
+        uint16_t r, g, b, c;
+        tcs.getRawData(&r, &g, &b, &c);
+        int cubeColor = detectColor(r, g, b, false);
+        
+        if (cubeColor == 0) {
+            araNoktaGit(curA[0], gOmuz, gDirsek, curA[3], curA[4], gripperOpenA, dly);
+            delay(200);
+            continue;
+        }
+        
+        motorlariSur(curA[0], curA[1], curA[2], curA[3], curA[4], gripperCloseA);
+        delay(500); 
+        curA[5] = gripperCloseA; 
+        
+        araNoktaGit(curA[0], gOmuz, gDirsek, curA[3], curA[4], gripperCloseA, dly);
         delay(200);
 
-        // B. KÜPE DİKİNE İN VE TUT
-        yavasSur(k, 150, 15); delay(300); 
-        yavasSur(k, 10, 15);  delay(500); 
-
-        // C. DİKİNE KALK
-        araNoktaGit(curA[0], gOmuz, gDirsek, curA[3], curA[4], 10, 15);
-        delay(200);
-
-        // D. KUTUNUN ÜZERİNE HAVADAN DÖN
-        araNoktaGit(poses[k+3][0], gOmuz, gDirsek, poses[k+3][3], poses[k+3][4], 10, 15);
-        delay(200);
-
-        // E. KUTUYA DİKİNE İN VE BIRAK
-        yavasSur(k+3, 10, 15);  delay(300); 
-        yavasSur(k+3, 150, 15); delay(500); 
-
-        // F. DİKİNE GERİ KALK
-        araNoktaGit(curA[0], gOmuz, gDirsek, curA[3], curA[4], 150, 15);
-        delay(200);
+        int targetBoxIdx = -1;
+        for(int j=0; j<4; j++) {
+            if(boxColors[j] == cubeColor && !boxFull[j]) { targetBoxIdx = j; break; }
+        }
+        if (targetBoxIdx == -1) {
+            for(int j=4; j<8; j++) {
+                if(boxColors[j] == cubeColor && !boxFull[j]) { targetBoxIdx = j; break; }
+            }
+        }
+        
+        if (targetBoxIdx != -1) {
+            int targetCoordIdx = 10 + targetBoxIdx;
+            boxFull[targetBoxIdx] = true; 
+            
+            araNoktaGit(poses[targetCoordIdx][0], gOmuz, gDirsek, poses[targetCoordIdx][3], poses[targetCoordIdx][4], gripperCloseA, dly);
+            delay(200);
+            
+            yavasSur(targetCoordIdx, gripperCloseA, dly);
+            delay(300);
+            motorlariSur(curA[0], curA[1], curA[2], curA[3], curA[4], gripperOpenA); 
+            delay(500);
+            curA[5] = gripperOpenA;
+            
+            araNoktaGit(curA[0], gOmuz, gDirsek, curA[3], curA[4], gripperOpenA, dly);
+            delay(200);
+        } else {
+            // Eşleşen kutu yoksa başlangıca at
+            araNoktaGit(poses[0][0], gOmuz, gDirsek, poses[0][3], poses[0][4], gripperCloseA, dly);
+            delay(200);
+            yavasSur(0, gripperOpenA, dly);
+            delay(500);
+            araNoktaGit(curA[0], gOmuz, gDirsek, curA[3], curA[4], gripperOpenA, dly);
+        }
       }
       
-      // Görev bitince güvenli merkeze dön
       if(!stopFlag) {
-        yavasSur(6, 150, 15);
+        yavasSur(0, gripperOpenA, dly); 
       }
     } 
-
-    // --- KOORDİNATLARI GÜNCELLE ---
+    else if (input.startsWith("SET_SPEED:")) {
+      speedLevel = input.substring(10).toInt();
+    }
+    else if (input.startsWith("SET_GRIPO:")) {
+      gripperOpenA = input.substring(10).toInt();
+    }
+    else if (input.startsWith("SET_GRIPC:")) {
+      gripperCloseA = input.substring(10).toInt();
+    }
     else if (input.startsWith("SET_POS:")) {
       int firstSep = input.indexOf(':', 8);
       int idx = input.substring(8, firstSep).toInt();
@@ -206,15 +320,34 @@ void loop() {
       int vIdx = 0;
       int startPos = 0;
       int commaPos = vals.indexOf(',');
-      while (commaPos != -1 && vIdx < 5) {
+      while (commaPos != -1 && vIdx < 4) {
         poses[idx][vIdx++] = vals.substring(startPos, commaPos).toInt();
         startPos = commaPos + 1;
         commaPos = vals.indexOf(',', startPos);
       }
-      poses[idx][5] = vals.substring(startPos).toInt(); 
+      poses[idx][4] = vals.substring(startPos).toInt(); 
       Serial.print("UPDATED_POS:"); Serial.println(idx);
     }
-
+    else if (input.startsWith("SET_THRESH:")) {
+      int s1 = input.indexOf(':', 11);
+      int s2 = input.indexOf(':', s1 + 1);
+      int s3 = input.indexOf(':', s2 + 1);
+      
+      thresh_bb = input.substring(11, s1).toFloat();
+      thresh_sb = input.substring(s1 + 1, s2).toFloat();
+      thresh_br = input.substring(s2 + 1, s3).toFloat();
+      thresh_sr = input.substring(s3 + 1).toFloat();
+    }
+    else if (input.startsWith("SET_BTHRESH:")) {
+      int s1 = input.indexOf(':', 12);
+      int s2 = input.indexOf(':', s1 + 1);
+      int s3 = input.indexOf(':', s2 + 1);
+      
+      b_thresh_bb = input.substring(12, s1).toFloat();
+      b_thresh_sb = input.substring(s1 + 1, s2).toFloat();
+      b_thresh_br = input.substring(s2 + 1, s3).toFloat();
+      b_thresh_sr = input.substring(s3 + 1).toFloat();
+    }
     // --- MANUEL SLIDER KONTROLÜ ---
     else if (input.indexOf(':') != -1) {
       int sep = input.indexOf(':');

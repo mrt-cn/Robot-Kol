@@ -1,5 +1,6 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
+import json
 import serial
 import serial.tools.list_ports
 import threading
@@ -26,7 +27,7 @@ class RobotControlApp:
         
         # Eğer ekran çok küçükse yüksekliği 650'ye kadar düşür, değilse en fazla 850 yap
         app_height = min(850, screen_height - 100) 
-        self.root.geometry(f"750x{app_height}")
+        self.root.geometry(f"1150x{app_height}")
         
         self.root.configure(bg="#f4f4f4")
         
@@ -114,8 +115,11 @@ class RobotControlApp:
         
         self.lbl_color_text = tk.Label(sensor_right, text="Algılanan Nesne: --", font=("Courier", 12, "bold"), fg="blue")
         self.lbl_color_text.pack(side="left", anchor="w")
-        self.color_display = tk.Canvas(sensor_right, width=80, height=25, bg="gray", highlightthickness=1)
+        self.color_display = tk.Canvas(sensor_right, width=50, height=25, bg="gray", highlightthickness=1)
         self.color_display.pack(side="left", anchor="w", padx=10)
+        
+        self.lbl_ratios = tk.Label(sensor_frame, text="Işık: -- | Mavi: -- | Kırm R/G: --", font=("Courier", 10, "bold"), fg="#555")
+        self.lbl_ratios.pack(fill="x", pady=5)
 
         # 6 Eksen Sliderlar - İKİ SÜTUN VE DAHA KOMPAKT YAPI (Çözünürlük Sorunu İçin)
         slider_frame = tk.LabelFrame(self.tab1, text=" Manuel Eksen Kalibrasyonu ", padx=10, pady=10)
@@ -148,36 +152,166 @@ class RobotControlApp:
             s.bind("<ButtonRelease-1>", lambda e, c=ch, val=s: self.send_angle(c, val.get()))
             self.sliders[ch] = s
 
-    def setup_auto_tab(self):
-        # Koordinat Girişleri
-        tk.Label(self.tab2, text="Otomasyon Koordinatlarını Düzenle (T, O, D, BR, BP, K)", font=("bold")).pack(pady=10)
-        
-        self.entries = {}
-        points = ["Küp 1", "Küp 2", "Küp 3", "Kutu 1", "Kutu 2", "Kutu 3", "Dönüş (Güvenli)"]
-        
-        default_vals = [
-            "95,3,173,93,108,10",     # Küp 1  (BR:93, BP:108)
-            "83,32,107,93,131,10",    # Küp 2  (BR:93, BP:131)
-            "74,3,173,93,114,10",     # Küp 3  (BR:93, BP:114)
-            "162,61,81,93,127,150",   # Kutu 1 (BR:93, BP:127)
-            "14,56,85,93,131,150",    # Kutu 2 (BR:93, BP:131)
-            "180,55,89,93,114,150",   # Kutu 3 (BR:93, BP:114)
-            "90,95,100,93,122,150"    # Dönüş  (BR:93, BP:122)
+    def load_settings(self):
+        self.settings_file = get_resource_path("ayarlar.json")
+        # Defaultlar (T, O, D, BR, BP) -> 5 parametre
+        default_coords = [
+            "90,95,100,93,122", # 0: Başlangıç
+            "95,3,173,93,108",  # 1: Küp 1
+            "83,32,107,93,131", # 2: Küp 2
+            "74,3,173,93,114",  # 3: Küp 3
+            "74,3,173,93,114",  # 4: Küp 4
+            "74,3,173,93,114",  # 5: Küp 5
+            "74,3,173,93,114",  # 6: Küp 6
+            "74,3,173,93,114",  # 7: Küp 7
+            "74,3,173,93,114",  # 8: Küp 8
+            "74,3,173,93,114",  # 9: Küp 9
+            "162,61,81,93,127", # 10: Sağ Kutu 1
+            "14,56,85,93,131",  # 11: Sağ Kutu 2
+            "180,55,89,93,114", # 12: Sağ Kutu 3
+            "180,55,89,93,114", # 13: Sağ Kutu 4
+            "162,61,81,93,127", # 14: Sol Kutu 1
+            "14,56,85,93,131",  # 15: Sol Kutu 2
+            "180,55,89,93,114", # 16: Sol Kutu 3
+            "180,55,89,93,114", # 17: Sol Kutu 4
+            "90,95,100,93,122"  # 18: Dönüş
         ]
+        self.app_settings = {
+            "speed": 5, "gripper_close": 10, "gripper_open": 150,
+            "thresh_bb": 30.0, "thresh_sb": 22.0, "thresh_br": 2.0, "thresh_sr": 1.25,
+            "box_thresh_bb": 28.0, "box_thresh_sb": 20.0, "box_thresh_br": 1.8, "box_thresh_sr": 1.1
+        }
+        self.coords_data = default_coords[:]
 
-        for i, point in enumerate(points):
-            f = tk.Frame(self.tab2); f.pack(fill="x", padx=20, pady=3)
-            tk.Label(f, text=point, width=15, anchor="w").pack(side="left")
-            ent = tk.Entry(f, width=45, font=("Courier", 10))
-            ent.insert(0, default_vals[i]); ent.pack(side="left", padx=5)
-            self.entries[i] = ent
+        if os.path.exists(self.settings_file):
+            try:
+                with open(self.settings_file, "r") as f:
+                    data = json.load(f)
+                    if "coords" in data and len(data["coords"]) == 19:
+                        self.coords_data = data["coords"]
+                    if "settings" in data:
+                        self.app_settings.update(data["settings"])
+            except Exception as e:
+                print(f"Ayar yükleme hatası: {e}")
 
-        self.btn_save = tk.Button(self.tab2, text="💾 DEĞERLERİ ARDUINO'YA GÖNDER", bg="#f0ad4e", fg="white", 
+    def save_settings(self):
+        for i in range(19):
+            self.coords_data[i] = self.entries[i].get()
+        self.app_settings["speed"] = self.speed_var.get()
+        try:
+            self.app_settings["gripper_close"] = int(self.grip_c_var.get())
+            self.app_settings["gripper_open"] = int(self.grip_o_var.get())
+            self.app_settings["thresh_bb"] = float(self.t_bb_var.get())
+            self.app_settings["thresh_sb"] = float(self.t_sb_var.get())
+            self.app_settings["thresh_br"] = float(self.t_br_var.get())
+            self.app_settings["thresh_sr"] = float(self.t_sr_var.get())
+            self.app_settings["box_thresh_bb"] = float(self.b_bb_var.get())
+            self.app_settings["box_thresh_sb"] = float(self.b_sb_var.get())
+            self.app_settings["box_thresh_br"] = float(self.b_br_var.get())
+            self.app_settings["box_thresh_sr"] = float(self.b_sr_var.get())
+        except:
+            pass
+        data = {"coords": self.coords_data, "settings": self.app_settings}
+        try:
+            with open(self.settings_file, "w") as f:
+                json.dump(data, f, indent=4)
+        except Exception as e:
+            print(f"Ayar kaydetme hatası: {e}")
+
+    def create_coord_entry(self, parent, text, index, default_val):
+        f = tk.Frame(parent)
+        f.pack(fill="x", pady=2)
+        tk.Label(f, text=text, width=20, anchor="w").pack(side="left")
+        ent = tk.Entry(f, width=20, font=("Courier", 10))
+        ent.insert(0, default_val)
+        ent.pack(side="left", padx=5)
+        self.entries[index] = ent
+
+    def setup_auto_tab(self):
+        self.load_settings()
+
+        main_frame = tk.Frame(self.tab2)
+        main_frame.pack(fill="both", expand=True, padx=10, pady=5)
+
+        col0_frame = tk.LabelFrame(main_frame, text=" Genel Ayarlar ", padx=10, pady=10)
+        col0_frame.grid(row=0, column=0, sticky="nsew", padx=5)
+
+        col1_frame = tk.LabelFrame(main_frame, text=" Küp Konumları (1-9) ", padx=10, pady=10)
+        col1_frame.grid(row=0, column=1, sticky="nsew", padx=5)
+
+        col2_frame = tk.LabelFrame(main_frame, text=" Kutu Konumları ", padx=10, pady=10)
+        col2_frame.grid(row=0, column=2, sticky="nsew", padx=5)
+
+        main_frame.columnconfigure(0, weight=1)
+        main_frame.columnconfigure(1, weight=1)
+        main_frame.columnconfigure(2, weight=1)
+
+        self.entries = {}
+
+        # Sütun 0: Genel Ayarlar
+        tk.Label(col0_frame, text="Robot Hızı (1-10):").pack(anchor="w", pady=(0,2))
+        self.speed_var = tk.IntVar(value=self.app_settings.get("speed", 5))
+        tk.Scale(col0_frame, from_=1, to=10, orient="horizontal", variable=self.speed_var).pack(fill="x", pady=(0,10))
+
+        tk.Label(col0_frame, text="Gripper Kapalı Açı:").pack(anchor="w")
+        self.grip_c_var = tk.StringVar(value=str(self.app_settings.get("gripper_close", 10)))
+        tk.Entry(col0_frame, textvariable=self.grip_c_var).pack(fill="x", pady=(0,10))
+
+        tk.Label(col0_frame, text="Gripper Açık Açı:").pack(anchor="w")
+        self.grip_o_var = tk.StringVar(value=str(self.app_settings.get("gripper_open", 150)))
+        tk.Entry(col0_frame, textvariable=self.grip_o_var).pack(fill="x", pady=(0,20))
+
+        self.create_coord_entry(col0_frame, "Başlangıç (0)", 0, self.coords_data[0])
+        self.create_coord_entry(col0_frame, "Dönüş (18)", 18, self.coords_data[18])
+
+        thresh_frame = tk.LabelFrame(col0_frame, text="Renk Eşikleri (Küp / Kutu)", padx=5, pady=5)
+        thresh_frame.pack(fill="x", pady=10)
+        
+        tk.Label(thresh_frame, text="Parametre", font=("Helvetica", 8, "bold")).grid(row=0, column=0, sticky="w")
+        tk.Label(thresh_frame, text="Küp", font=("Helvetica", 8, "bold")).grid(row=0, column=1)
+        tk.Label(thresh_frame, text="Kutu", font=("Helvetica", 8, "bold")).grid(row=0, column=2)
+        
+        tk.Label(thresh_frame, text="Büyük Mavi (%):").grid(row=1, column=0, sticky="w")
+        self.t_bb_var = tk.StringVar(value=str(self.app_settings.get("thresh_bb", 30.0)))
+        self.b_bb_var = tk.StringVar(value=str(self.app_settings.get("box_thresh_bb", 28.0)))
+        tk.Entry(thresh_frame, textvariable=self.t_bb_var, width=6).grid(row=1, column=1)
+        tk.Entry(thresh_frame, textvariable=self.b_bb_var, width=6).grid(row=1, column=2)
+        
+        tk.Label(thresh_frame, text="Küçük Mavi (%):").grid(row=2, column=0, sticky="w")
+        self.t_sb_var = tk.StringVar(value=str(self.app_settings.get("thresh_sb", 22.0)))
+        self.b_sb_var = tk.StringVar(value=str(self.app_settings.get("box_thresh_sb", 20.0)))
+        tk.Entry(thresh_frame, textvariable=self.t_sb_var, width=6).grid(row=2, column=1)
+        tk.Entry(thresh_frame, textvariable=self.b_sb_var, width=6).grid(row=2, column=2)
+
+        tk.Label(thresh_frame, text="Büyük Kırm. R/G:").grid(row=3, column=0, sticky="w")
+        self.t_br_var = tk.StringVar(value=str(self.app_settings.get("thresh_br", 2.0)))
+        self.b_br_var = tk.StringVar(value=str(self.app_settings.get("box_thresh_br", 1.8)))
+        tk.Entry(thresh_frame, textvariable=self.t_br_var, width=6).grid(row=3, column=1)
+        tk.Entry(thresh_frame, textvariable=self.b_br_var, width=6).grid(row=3, column=2)
+
+        tk.Label(thresh_frame, text="Küçük Kırm. R/G:").grid(row=4, column=0, sticky="w")
+        self.t_sr_var = tk.StringVar(value=str(self.app_settings.get("thresh_sr", 1.25)))
+        self.b_sr_var = tk.StringVar(value=str(self.app_settings.get("box_thresh_sr", 1.1)))
+        tk.Entry(thresh_frame, textvariable=self.t_sr_var, width=6).grid(row=4, column=1)
+        tk.Entry(thresh_frame, textvariable=self.b_sr_var, width=6).grid(row=4, column=2)
+
+        self.btn_save = tk.Button(col0_frame, text="💾 DEĞERLERİ ARDUINO'YA GÖNDER", bg="#f0ad4e", fg="white", 
                                   font=("bold"), command=self.update_coords)
-        self.btn_save.pack(pady=15)
+        self.btn_save.pack(pady=5, fill="x")
 
-        # Kontrol Butonları
-        btn_box = tk.Frame(self.tab2); btn_box.pack(pady=20)
+        # Sütun 1: Küpler
+        for i in range(1, 10):
+            self.create_coord_entry(col1_frame, f"Küp Alanı {i}", i, self.coords_data[i])
+
+        # Sütun 2: Kutular
+        for i in range(10, 14):
+            self.create_coord_entry(col2_frame, f"Sağ Kutu {i-9}", i, self.coords_data[i])
+        tk.Frame(col2_frame, height=10).pack() # Boşluk
+        for i in range(14, 18):
+            self.create_coord_entry(col2_frame, f"Sol Kutu {i-13}", i, self.coords_data[i])
+
+        # Kontrol Butonları En Altta
+        btn_box = tk.Frame(self.tab2); btn_box.pack(pady=10)
         self.btn_start = tk.Button(btn_box, text="🚀 OTOMASYONU BAŞLAT", bg="#1e3d59", fg="white", 
                                    font=("Helvetica", 14, "bold"), width=25, height=2, command=self.start_automation)
         self.btn_start.pack(side="left", padx=10)
@@ -185,6 +319,8 @@ class RobotControlApp:
         self.btn_stop = tk.Button(btn_box, text="🛑 DURDUR", bg="#d9534f", fg="white", 
                                   font=("Helvetica", 14, "bold"), width=15, height=2, command=self.stop_automation)
         self.btn_stop.pack(side="left", padx=10)
+
+
 
     def connect_serial(self):
         try:
@@ -214,10 +350,34 @@ class RobotControlApp:
                                 
                                 total = r + g + b
                                 c_name = "NESNE YOK"
-                                if total > 50:
-                                    if (b / total) * 100 > 22: c_name = "MAVİ NESNE"
-                                    elif r > g * 1.25: c_name = "KIRMIZI NESNE"
-                                self.lbl_color_text.config(text=f"Algılanan: {c_name}", fg="blue")
+                                if total > 10:
+                                    b_ratio = (b / total) * 100
+                                    r_g_ratio = r / g if g > 0 else 0
+                                    self.lbl_ratios.config(text=f"Işık: {total} | Mavi: %{b_ratio:.1f} | Kırm R/G: {r_g_ratio:.2f}")
+                                    
+                                    t_bb = self.app_settings.get("thresh_bb", 30.0)
+                                    t_sb = self.app_settings.get("thresh_sb", 22.0)
+                                    t_br = self.app_settings.get("thresh_br", 2.0)
+                                    t_sr = self.app_settings.get("thresh_sr", 1.25)
+                                    
+                                    b_bb = self.app_settings.get("box_thresh_bb", 28.0)
+                                    b_sb = self.app_settings.get("box_thresh_sb", 20.0)
+                                    b_br = self.app_settings.get("box_thresh_br", 1.8)
+                                    b_sr = self.app_settings.get("box_thresh_sr", 1.1)
+                                    
+                                    cube_c = "NESNE YOK"
+                                    if r_g_ratio > t_br: cube_c = "B. KIRMIZI"
+                                    elif r_g_ratio > t_sr: cube_c = "K. KIRMIZI"
+                                    elif b_ratio > t_bb: cube_c = "B. MAVİ"
+                                    elif b_ratio > t_sb: cube_c = "K. MAVİ"
+
+                                    box_c = "NESNE YOK"
+                                    if r_g_ratio > b_br: box_c = "B. KIRMIZI"
+                                    elif r_g_ratio > b_sr: box_c = "K. KIRMIZI"
+                                    elif b_ratio > b_bb: box_c = "B. MAVİ"
+                                    elif b_ratio > b_sb: box_c = "K. MAVİ"
+
+                                    self.lbl_color_text.config(text=f"Küp:{cube_c} | Kutu:{box_c}", fg="blue", font=("Courier", 10, "bold"))
                                 self.color_display.config(bg=f'#{min(r//4,255):02x}{min(g//4,255):02x}{min(b//4,255):02x}')
                 except Exception as e:
                     print(f"Seri port okuma hatası: {e}")
@@ -227,8 +387,21 @@ class RobotControlApp:
         if self.serial_conn: self.serial_conn.write(f"{ch}:{val}\n".encode())
 
     def update_coords(self):
+        self.save_settings()
         if self.serial_conn:
-            for i in range(7):
+            self.serial_conn.write(f"SET_SPEED:{self.app_settings['speed']}\n".encode())
+            time.sleep(0.05)
+            self.serial_conn.write(f"SET_GRIPO:{self.app_settings['gripper_open']}\n".encode())
+            time.sleep(0.05)
+            self.serial_conn.write(f"SET_GRIPC:{self.app_settings['gripper_close']}\n".encode())
+            time.sleep(0.05)
+            
+            self.serial_conn.write(f"SET_THRESH:{self.app_settings['thresh_bb']}:{self.app_settings['thresh_sb']}:{self.app_settings['thresh_br']}:{self.app_settings['thresh_sr']}\n".encode())
+            time.sleep(0.05)
+            self.serial_conn.write(f"SET_BTHRESH:{self.app_settings['box_thresh_bb']}:{self.app_settings['box_thresh_sb']}:{self.app_settings['box_thresh_br']}:{self.app_settings['box_thresh_sr']}\n".encode())
+            time.sleep(0.05)
+            
+            for i in range(19):
                 self.serial_conn.write(f"SET_POS:{i}:{self.entries[i].get()}\n".encode())
                 time.sleep(0.05)
             messagebox.showinfo("Bilgi", "Koordinatlar başarıyla güncellendi!")
