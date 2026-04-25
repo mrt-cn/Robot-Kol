@@ -112,6 +112,14 @@ class RobotControlApp:
         
         self.lbl_dist = tk.Label(sensor_left, text="Mesafe: -- mm", font=("Courier", 14, "bold"))
         self.lbl_dist.pack(anchor="w")
+
+        # Tarama Modu Butonları (Küp / Kutu)
+        mode_frame = tk.Frame(sensor_right)
+        mode_frame.pack(side="right", padx=10)
+        tk.Label(mode_frame, text="Aktif Tarama Modu:", font=("Helvetica", 9, "bold")).pack()
+        self.scan_mode_var = tk.StringVar(value="cube")
+        tk.Radiobutton(mode_frame, text="Küp", variable=self.scan_mode_var, value="cube").pack(side="left")
+        tk.Radiobutton(mode_frame, text="Kutu", variable=self.scan_mode_var, value="box").pack(side="left")
         
         self.lbl_color_text = tk.Label(sensor_right, text="Algılanan Nesne: --", font=("Courier", 12, "bold"), fg="blue")
         self.lbl_color_text.pack(side="left", anchor="w")
@@ -355,29 +363,25 @@ class RobotControlApp:
                                     r_g_ratio = r / g if g > 0 else 0
                                     self.lbl_ratios.config(text=f"Işık: {total} | Mavi: %{b_ratio:.1f} | Kırm R/G: {r_g_ratio:.2f}")
                                     
-                                    t_bb = self.app_settings.get("thresh_bb", 30.0)
-                                    t_sb = self.app_settings.get("thresh_sb", 22.0)
-                                    t_br = self.app_settings.get("thresh_br", 2.0)
-                                    t_sr = self.app_settings.get("thresh_sr", 1.25)
+                                    is_box = (self.scan_mode_var.get() == "box")
                                     
-                                    b_bb = self.app_settings.get("box_thresh_bb", 28.0)
-                                    b_sb = self.app_settings.get("box_thresh_sb", 20.0)
-                                    b_br = self.app_settings.get("box_thresh_br", 1.8)
-                                    b_sr = self.app_settings.get("box_thresh_sr", 1.1)
+                                    if is_box:
+                                        t_bb = self.app_settings.get("box_thresh_bb", 28.0)
+                                        t_sb = self.app_settings.get("box_thresh_sb", 20.0)
+                                        t_br = self.app_settings.get("box_thresh_br", 1.8)
+                                        t_sr = self.app_settings.get("box_thresh_sr", 1.1)
+                                    else:
+                                        t_bb = self.app_settings.get("thresh_bb", 30.0)
+                                        t_sb = self.app_settings.get("thresh_sb", 22.0)
+                                        t_br = self.app_settings.get("thresh_br", 2.0)
+                                        t_sr = self.app_settings.get("thresh_sr", 1.25)
                                     
-                                    cube_c = "NESNE YOK"
-                                    if r_g_ratio > t_br: cube_c = "B. KIRMIZI"
-                                    elif r_g_ratio > t_sr: cube_c = "K. KIRMIZI"
-                                    elif b_ratio > t_bb: cube_c = "B. MAVİ"
-                                    elif b_ratio > t_sb: cube_c = "K. MAVİ"
+                                    if r_g_ratio > t_br: c_name = "BÜYÜK KIRMIZI"
+                                    elif r_g_ratio > t_sr: c_name = "KÜÇÜK KIRMIZI"
+                                    elif b_ratio > t_bb: c_name = "BÜYÜK MAVİ"
+                                    elif b_ratio > t_sb: c_name = "KÜÇÜK MAVİ"
 
-                                    box_c = "NESNE YOK"
-                                    if r_g_ratio > b_br: box_c = "B. KIRMIZI"
-                                    elif r_g_ratio > b_sr: box_c = "K. KIRMIZI"
-                                    elif b_ratio > b_bb: box_c = "B. MAVİ"
-                                    elif b_ratio > b_sb: box_c = "K. MAVİ"
-
-                                    self.lbl_color_text.config(text=f"Küp:{cube_c} | Kutu:{box_c}", fg="blue", font=("Courier", 10, "bold"))
+                                    self.lbl_color_text.config(text=f"Algılanan: {c_name}", fg="blue", font=("Courier", 12, "bold"))
                                 self.color_display.config(bg=f'#{min(r//4,255):02x}{min(g//4,255):02x}{min(b//4,255):02x}')
                 except Exception as e:
                     print(f"Seri port okuma hatası: {e}")

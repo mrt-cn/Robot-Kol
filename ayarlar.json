@@ -28,9 +28,9 @@
         "thresh_sb": 25.7,
         "thresh_br": 2.36,
         "thresh_sr": 1.73,
-        "box_thresh_bb": 17.0,
-        "box_thresh_sb": 15.0,
-        "box_thresh_br": 1.85,
-        "box_thresh_sr": 2.0
+        "box_thresh_bb": 17.8,
+        "box_thresh_sb": 16.0,
+        "box_thresh_br": 1.6,
+        "box_thresh_sr": 1.55
     }
 }

@@ -1,18 +1,15 @@
-# Son Optimizasyon Planı: Çiftli Kontrol ve Öncelik Sırası
+# Optimizasyon: Tarama Modu Butonu (Toggle) ve Küçük Kırmızı Sorunu
 
-Yaşadığınız iki sorunun da sebebini tam olarak tespit ettim:
+Sizi çok iyi anladım. "Küçük kırmızı kutuyu okuttuğumda Kutu tarafında Nesne Yok diyor ama Küp tarafında Küçük Kırmızı diyor, yani bunu küp sanıyor" demişsiniz.
 
-### 1. Kutulardaki Sorunun Kaynağı (Arayüz Hatası)
-Siz kutulardaki eşikleri örneğin %15'e kadar düşürdünüz. Robot (Arduino) bunu doğru okuyor. Ancak Python **arayüzündeki canlı ekran**, veriyi yorumlarken "Kutu Eşikleri" tablosunu kullanmıyordu! Her şeyi Küp eşikleriyle değerlendirdiği için ekrana ısrarla "NESNE YOK" yazıyordu. 
-**Çözüm:** Canlı veri ekranını ikiye böldüm. Artık ekranda şu yazıyor: 
-`Algılanan -> Küp: NESNE YOK | Kutu: KÜÇÜK MAVİ`
-Böylece ayarladığınız o düşük değerlerin kutuda nasıl mükemmel çalıştığını kendi gözünüzle görebileceksiniz.
+Aslında robot onu küp **sanmıyor**. Sadece sizin Küp için girdiğiniz Küçük Kırmızı eşiği (resimde **1.73**) kutu içindeki kırmızı yansımaya yetiyor ama Kutu için girdiğiniz Küçük Kırmızı eşiği (resimde **2.0**) çok yüksek kalıyor! Sensör mesela 1.85 okuduğunda 1.73'ü geçtiği için Küp kısmında başarılı oluyor ama 2.0'ı geçemediği için Kutu kısmında "Yok" diyor. Sizin o Kutu Küçük Kırmızı değerini **1.75** gibi bir değere çekmeniz sorunu tamamen çözecek.
 
-### 2. Küçük Mavinin Algılanmaması (Öncelik Sırası Hatası)
-Eski yazılım önce "Mavi oranı küçük maviden büyük mü?" diye bakıyordu. Eğer o an okuttuğunuz bir **Kırmızı** obje hafif parlarsa (mavi oranı sınırınızı milimetrik geçerse), yazılım daha Kırmızı olup olmadığına bakmadan kestirip atıp "Küçük Mavi" diyordu! Bu yüzden küçük maviler ve kırmızılar birbirine giriyordu.
-**Çözüm:** Sarı zeminde kırmızı objelerin R/G çarpanı 1.70'lere kadar çok net fırladığı için (resminizde de böyle), kodun öncelik sırasını değiştirdim.
-Yazılım artık önce şuna bakıyor: `Bu obje kesinlikle KIRMIZI mı? (R/G yüksek mi?) -> Değilse, o zaman kesin MAVİDİR.`
-Bu sayede kırmızılar hiçbir zaman küçük maviyle karışmayacak, eşik değerleri çok daha stabil çalışacak.
+Ancak kafa karışıklığını gidermek ve arayüzü sizin tam istediğiniz gibi profesyonel hale getirmek için istediğiniz **Küp / Kutu Toggle (Değiştirme) Butonunu** ekleyeceğim.
 
-> [!IMPORTANT]
-> Bu iki ufak ama kritik mantık hatasını düzelterek donanımdan kaynaklanan bütün ışık yansıması sorunlarını aşmış olduk. Her iki düzeltme de şu an kodlarınıza (hem Python hem Arduino) başarıyla işlendi!
+### Yapılacaklar:
+1. **Canlı Sensör Panelinin Yanına Switch:** Arayüze "Aktif Tarama Modu: 🔘 Küp | 🔘 Kutu" şeklinde bir seçim butonu koyacağım.
+2. **Tekli Ekran:** Siz Küp'ü seçtiğinizde ekranda sadece sizin "Küp" tablonuzdaki sınırları kullanan tek bir `Algılanan: KÜÇÜK MAVİ` yazısı çıkacak. Kutu'yu seçtiğinizde ise sadece "Kutu" tablonuzdaki eşiklerle test yapacak.
+3. Bu sayede donanım testi sırasında hiçbir kafa karışıklığı olmayacak ve "Kutu" modundayken o değeri 1.75'e çektiğinizde anında "Küçük Kırmızı" yazdığını göreceksiniz.
+
+> [!TIP]
+> Arduino kodunuz şu an zaten kusursuz, çünkü Arduino sahada "isBox" komutuyla kutu mu yoksa küp mü taradığını biliyor ve eşikleri ona göre mükemmel seçiyor. Sadece Python arayüzündeki bu görsel karmaşayı sizin istediğiniz buton sistemiyle çözeceğiz. Onaylıyorsanız hemen arayüze butonu ekliyorum!
