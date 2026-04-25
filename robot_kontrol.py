@@ -33,6 +33,17 @@ class RobotControlApp:
         
         self.serial_conn = None
         self.running = True
+        if not hasattr(self, 'entries'): self.entries = {}
+        
+        self.coord_names = [
+            "0: Başlangıç Pozisyonu",
+            "1: Küp Alanı 1", "2: Küp Alanı 2", "3: Küp Alanı 3", 
+            "4: Küp Alanı 4", "5: Küp Alanı 5", "6: Küp Alanı 6", 
+            "7: Küp Alanı 7", "8: Küp Alanı 8", "9: Küp Alanı 9",
+            "10: Sağ Kutu 1", "11: Sağ Kutu 2", "12: Sağ Kutu 3", "13: Sağ Kutu 4",
+            "14: Sol Kutu 1", "15: Sol Kutu 2", "16: Sol Kutu 3", "17: Sol Kutu 4",
+            "18: Dönüş Pozisyonu"
+        ]
 
         # --- ÜST BAŞLIK ---
         # Üst bandı beyaz yaparak logoyla (beyaz arka planlı) kusursuz birleşmesini sağlıyoruz
@@ -159,6 +170,30 @@ class RobotControlApp:
             s.pack(fill="x", pady=2)
             s.bind("<ButtonRelease-1>", lambda e, c=ch, val=s: self.send_angle(c, val.get()))
             self.sliders[ch] = s
+
+        # --- YENİ EKLENEN OTOMASYONA AKTAR PANELİ ---
+        transfer_frame = tk.LabelFrame(self.tab1, text=" Hedef Konuma Aktar (Kısayol) ", padx=10, pady=10)
+        transfer_frame.pack(fill="x", padx=10, pady=10)
+        
+        tk.Label(transfer_frame, text="Kaydedilecek Hedef:").pack(side="left", padx=5)
+        self.transfer_combo = ttk.Combobox(transfer_frame, values=self.coord_names, state="readonly", width=30)
+        self.transfer_combo.current(0)
+        self.transfer_combo.pack(side="left", padx=5)
+        
+        tk.Button(transfer_frame, text="📌 Değerleri Aktar", command=self.transfer_to_auto, bg="#5cb85c", fg="white", font=("Helvetica", 10, "bold")).pack(side="left", padx=15)
+        
+    def transfer_to_auto(self):
+        idx = self.transfer_combo.current()
+        if idx == -1: return
+        
+        # 5 Eksenin değerini al (Gripper hariç 0-4 indeksli sliderlar)
+        val_str = f"{self.sliders[0].get()},{self.sliders[1].get()},{self.sliders[2].get()},{self.sliders[3].get()},{self.sliders[4].get()}"
+        
+        if idx in self.entries:
+            self.entries[idx].delete(0, tk.END)
+            self.entries[idx].insert(0, val_str)
+            messagebox.showinfo("Başarılı", f"Koordinatlar '{self.coord_names[idx]}' alanına aktarıldı!\n\nKalıcı olması için 'Otomasyon Ayarları' sekmesine gidip 'DEĞERLERİ ARDUINO'YA GÖNDER' butonuna basmayı unutmayın.")
+
 
     def load_settings(self):
         self.settings_file = get_resource_path("ayarlar.json")
