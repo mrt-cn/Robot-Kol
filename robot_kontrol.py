@@ -180,7 +180,8 @@ class RobotControlApp:
         self.transfer_combo.current(0)
         self.transfer_combo.pack(side="left", padx=5)
         
-        tk.Button(transfer_frame, text="📌 Değerleri Aktar", command=self.transfer_to_auto, bg="#5cb85c", fg="white", font=("Helvetica", 10, "bold")).pack(side="left", padx=15)
+        tk.Button(transfer_frame, text="📌 Değerleri Aktar", command=self.transfer_to_auto, bg="#5cb85c", fg="white", font=("Helvetica", 10, "bold")).pack(side="left", padx=10)
+        tk.Button(transfer_frame, text="🚀 Pozisyona Git", command=self.go_to_selected, bg="#5bc0de", fg="white", font=("Helvetica", 10, "bold")).pack(side="left", padx=10)
         
     def transfer_to_auto(self):
         idx = self.transfer_combo.current()
@@ -193,6 +194,34 @@ class RobotControlApp:
             self.entries[idx].delete(0, tk.END)
             self.entries[idx].insert(0, val_str)
             messagebox.showinfo("Başarılı", f"Koordinatlar '{self.coord_names[idx]}' alanına aktarıldı!\n\nKalıcı olması için 'Otomasyon Ayarları' sekmesine gidip 'DEĞERLERİ ARDUINO'YA GÖNDER' butonuna basmayı unutmayın.")
+
+    def go_to_selected(self):
+        idx = self.transfer_combo.current()
+        if idx == -1 or idx not in self.entries: return
+        val_str = self.entries[idx].get()
+        parts = val_str.split(',')
+        if len(parts) == 5:
+            try:
+                targets = [int(parts[i]) for i in range(5)]
+                currents = [self.sliders[i].get() for i in range(5)]
+                
+                # Hareketin yumuşak olması için en büyük açı farkını bulalım
+                max_diff = max([abs(targets[i] - currents[i]) for i in range(5)])
+                steps = max(10, max_diff) # Her 1 derece için 1 adım gibi
+                
+                self._animate_step(currents, targets, 1, steps)
+            except Exception as e:
+                print("Pozisyona gitme hatası:", e)
+
+    def _animate_step(self, currents, targets, step, max_steps):
+        for ch in range(5):
+            val = int(currents[ch] + (targets[ch] - currents[ch]) * (step / max_steps))
+            self.sliders[ch].set(val)
+            self.send_angle(ch, val)
+            
+        if step < max_steps:
+            # Her adım arası 15ms bekle (1 saniyede ~66 derece hızla döner)
+            self.root.after(15, self._animate_step, currents, targets, step + 1, max_steps)
 
 
     def load_settings(self):
