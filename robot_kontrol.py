@@ -152,12 +152,12 @@ class RobotControlApp:
         # Taban servosu 190°'ye genişletildi (soldaki kutuya ulaşmak için)
         # DİKKAT: Taban 360° dijital servo - 190'ın üzerine ÇIKMAYIN!
         kanallar = [
-            (0, "Taban Dönüş", 90, 190), (1, "Omuz Eğimi", 120, 180), (2, "Dirsek Eğimi", 70, 180),
-            (3, "Bilek Rotasyon", 93, 180), (4, "Bilek Pitch", 122, 180), (5, "Kıskaç (Gripper)", 150, 180)
+            (0, "Taban Dönüş", 0, 200, 90), (1, "Omuz Eğimi", 0, 180, 120), (2, "Dirsek Eğimi", 0, 180, 70),
+            (3, "Bilek Rotasyon", 0, 180, 93), (4, "Bilek Pitch", 0, 180, 122), (5, "Kıskaç (Gripper)", 0, 180, 150)
         ]
         
         # Formülü 2 Sütun, 3 Satır Olarak Güncelliyoruz
-        for i, (ch, name, start, max_angle) in enumerate(kanallar):
+        for i, (ch, name, min_angle, max_angle, start) in enumerate(kanallar):
             row = i // 2
             col = i % 2
             
@@ -165,7 +165,7 @@ class RobotControlApp:
             f.grid(row=row, column=col, padx=10, pady=5, sticky="ew")
             
             tk.Label(f, text=name, font=("Helvetica", 9, "bold")).pack(anchor="w")
-            s = tk.Scale(f, from_=0, to=max_angle, orient="horizontal", length=300, troughcolor="#eee")
+            s = tk.Scale(f, from_=min_angle, to=max_angle, orient="horizontal", length=300, troughcolor="#eee")
             s.set(start)
             s.pack(fill="x", pady=2)
             s.bind("<ButtonRelease-1>", lambda e, c=ch, val=s: self.send_angle(c, val.get()))
@@ -202,26 +202,15 @@ class RobotControlApp:
         parts = val_str.split(',')
         if len(parts) == 5:
             try:
-                targets = [int(parts[i]) for i in range(5)]
-                currents = [self.sliders[i].get() for i in range(5)]
+                # Ekranda sliderları anında güncelleyelim
+                for ch in range(5):
+                    self.sliders[ch].set(int(parts[ch]))
                 
-                # Hareketin yumuşak olması için en büyük açı farkını bulalım
-                max_diff = max([abs(targets[i] - currents[i]) for i in range(5)])
-                steps = max(10, max_diff) # Her 1 derece için 1 adım gibi
-                
-                self._animate_step(currents, targets, 1, steps)
+                # Arduino'ya "Yumuşak Git" komutunu yollayalım
+                if self.serial_conn:
+                    self.serial_conn.write(f"GOTO:{val_str}\n".encode())
             except Exception as e:
                 print("Pozisyona gitme hatası:", e)
-
-    def _animate_step(self, currents, targets, step, max_steps):
-        for ch in range(5):
-            val = int(currents[ch] + (targets[ch] - currents[ch]) * (step / max_steps))
-            self.sliders[ch].set(val)
-            self.send_angle(ch, val)
-            
-        if step < max_steps:
-            # Her adım arası 15ms bekle (1 saniyede ~66 derece hızla döner)
-            self.root.after(15, self._animate_step, currents, targets, step + 1, max_steps)
 
 
     def load_settings(self):

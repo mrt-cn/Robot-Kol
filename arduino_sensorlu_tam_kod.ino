@@ -22,9 +22,10 @@ const int OFFSET[6] = {0, 0, 0, 26, 50, 0}; // T, O, D, BR, BP, K
 
 // --- TABAN SERVO GENİŞLETİLMİŞ ARALIK ---
 // Taban servosu 360° dönebilen dijital servo.
-// 180° yetmiyor, 190°'ye genişletildi (soldaki kutuya ulaşmak için).
-// DİKKAT: 190'ın üzerine ÇIKMAYIN! Servo tam tur dönmeye başlayabilir!
-const int TABAN_MAX = 190;  // Güvenli üst sınır (varsayılan 180'di)
+// 180° yetmiyor, 200°'ye genişletildi (mekanik ayarlama sonrası).
+// Servo -3 derecede tam tur dönmeye başladığı için alt sınır 0'da tutulmalıdır.
+const int TABAN_MIN = 0;
+const int TABAN_MAX = 200;  // Yeni genişletilmiş üst sınır
 
 // --- KOORDİNAT HAFIZASI ---
 // 19 Adet Konum x 5 Servo (T, O, D, BR, BP)
@@ -161,16 +162,16 @@ void yavasSur(int targetIdx, int gripperA, int hiz) {
 // Düşük Seviye Servo Sürücü (Mapping + Kalibrasyon Offseti)
 void motorlariSur(int t, int o, int d, int br, int bp, int k) {
   // Kalibrasyon offsetlerini uygula: gerçek servo açısı = kullanıcı açısı - offset
-  t  = constrain(t  - OFFSET[0], 0, TABAN_MAX); // Taban: 0-190° genişletilmiş aralık
+  t  = constrain(t  - OFFSET[0], TABAN_MIN, TABAN_MAX); // Taban: 0° ile 200° genişletilmiş aralık
   o  = constrain(o  - OFFSET[1], 0, 180);
   d  = constrain(d  - OFFSET[2], 0, 180);
   br = constrain(br - OFFSET[3], 0, 180);
   bp = constrain(bp - OFFSET[4], 0, 180);
   k  = constrain(k  - OFFSET[5], 0, 180);
 
-  // Taban servosu: 0-190° aralığına genişletildi (PWM 115-711)
-  // 360° dijital servo olduğu için 711 üzerine ÇIKILMAMALI!
-  pwm.setPWM(0, 0, map(t, 0, TABAN_MAX, 115, 711)); 
+  // Taban servosu: 0° ile 200° aralığına genişletildi (PWM 115-742)
+  // Dikkat: 742 PWM civarında servo tekrar sürekli dönüşe geçebilir.
+  pwm.setPWM(0, 0, map(t, TABAN_MIN, TABAN_MAX, 115, 742)); 
   pwm.setPWM(1, 0, map(o, 0, 180, 150, 600));
   pwm.setPWM(2, 0, map(d, 0, 180, 600, 150)); // Dirsek (Ters)
   pwm.setPWM(3, 0, map(br, 0, 180, 150, 600));
@@ -347,6 +348,23 @@ void loop() {
       b_thresh_sb = input.substring(s1 + 1, s2).toFloat();
       b_thresh_br = input.substring(s2 + 1, s3).toFloat();
       b_thresh_sr = input.substring(s3 + 1).toFloat();
+    }
+    // --- YENİ EKLENEN: PÜRÜZSÜZ HEDEF KOMUTU ---
+    else if (input.startsWith("GOTO:")) {
+      stopFlag = false;
+      int s1 = input.indexOf(',', 5);
+      int s2 = input.indexOf(',', s1 + 1);
+      int s3 = input.indexOf(',', s2 + 1);
+      int s4 = input.indexOf(',', s3 + 1);
+      
+      int hT = input.substring(5, s1).toInt();
+      int hO = input.substring(s1 + 1, s2).toInt();
+      int hD = input.substring(s2 + 1, s3).toInt();
+      int hBR = input.substring(s3 + 1, s4).toInt();
+      int hBP = input.substring(s4 + 1).toInt();
+      
+      int dly = map(speedLevel, 1, 10, 35, 5); // Arayüzdeki hızı kullanır
+      araNoktaGit(hT, hO, hD, hBR, hBP, curA[5], dly);
     }
     // --- MANUEL SLIDER KONTROLÜ ---
     else if (input.indexOf(':') != -1) {
