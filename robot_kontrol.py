@@ -393,6 +393,7 @@ class RobotControlApp:
                     raw_data = self.serial_conn.readline()
                     if raw_data:
                         line = raw_data.decode('utf-8').strip()
+                        
                         if not line: continue
                         
                         if line == "HAZIR":
