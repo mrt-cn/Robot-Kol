@@ -69,19 +69,25 @@ void yavasSur(int targetIdx, int gripperA, int hiz) {
 // Önce yukarı kalkar, havada döner, sonra hedef noktaya iner
 // ---------------------------------------------------------
 void guvenliGecis(int targetIdx, int gripperA, int hiz) {
-  // GÜVENLİ TRANSİT POZİSYONU: Arayüzdeki 35 Numaralı "Dönüş" noktasının Omuz ve Dirsek açıları kullanılır.
+  // GÜVENLİ TRANSİT POZİSYONU: Arayüzdeki 35 Numaralı "Dönüş" noktasının açıları kullanılır.
   int gOmuz = poses[35][1];
   int gDirsek = poses[35][2];
+  int gBR = poses[35][3];
+  int gBP = poses[35][4];
   
-  // 1. ÖNCE SADECE YUKARI KALK (Tabanı hiç oynatmadan)
-  araNoktaGit(curA[0], gOmuz, gDirsek, curA[3], curA[4], curA[5], hiz);
-  delay(150);
+  // 1. ADIM: İLK OLARAK SADECE OMUZU KALDIR (Yeri süpürmeyi ve öne atılmayı engeller)
+  araNoktaGit(curA[0], gOmuz, curA[2], curA[3], curA[4], curA[5], hiz);
+  delay(100);
 
-  // 2. EN TEPEDE, HAVADA İKEN HEDEF NOKTAYA DÖN (Masadaki küplerin üzerinden atlayarak)
-  araNoktaGit(poses[targetIdx][0], gOmuz, gDirsek, poses[targetIdx][3], poses[targetIdx][4], gripperA, hiz);
-  delay(150);
+  // 2. ADIM: OMUZ HAVADAYKEN DİRSEK VE BİLEĞİ TOPLA
+  araNoktaGit(curA[0], gOmuz, gDirsek, gBR, gBP, curA[5], hiz);
+  delay(100);
 
-  // 3. HEDEFİN TAM HİZASINA GELDİKTEN SONRA AŞAĞI İN
+  // 3. ADIM: EN TEPEDE, HAVADA İKEN HEDEF NOKTAYA DÖN
+  araNoktaGit(poses[targetIdx][0], gOmuz, gDirsek, gBR, gBP, gripperA, hiz);
+  delay(100);
+
+  // 4. ADIM: HEDEFİN TAM HİZASINA GELDİKTEN SONRA AŞAĞI İN
   yavasSur(targetIdx, gripperA, hiz);
   delay(300);
 }
@@ -148,22 +154,22 @@ String typeToStr(int type) {
 }
 
 int waitForDetection() {
-  // 1. Kameranın netleşmesi ve robot kolun titremesinin durması için 1.5 saniye bekle
+  // 1. Kameranın netleşmesi ve robot kolun titremesinin durması için 2 saniye bekle
   unsigned long waitStart = millis();
-  while(millis() - waitStart < 1500 && !stopFlag) {
-    processSerial1(); 
+  while(millis() - waitStart < 2000 && !stopFlag) {
+    processSerial1(); // Bu esnada gelen eski/hatalı verileri çöpe at
     checkStop();
     delay(50);
   }
   
-  // 2. Şimdi okumaya başla (Toplam 4 saniyeye tamamlamak için 2.5 saniye boyunca dinle)
-  lastDetection = -1;
+  // 2. Şimdi okumaya başla (Toplam 5 saniyeye tamamlamak için 3 saniye boyunca dinle)
+  lastDetection = 0;
   int detected = 0;
   unsigned long readStart = millis();
-  while (millis() - readStart < 2500 && !stopFlag) {
+  while (millis() - readStart < 3000 && !stopFlag) {
     processSerial1();
     checkStop();
-    // YOK harici bir şey yakalarsan hafızada tut, ama 4 saniyelik süreyi tam bitir
+    // YOK harici bir şey yakalarsan hafızada tut
     if (lastDetection > 0) {
       detected = lastDetection;
     }
@@ -194,8 +200,15 @@ void loop() {
         // Yukarı kalkarak kutu okuma noktasına in
         guvenliGecis(kIdx, gripperOpenA, dly);
         
-        // 3 saniye stabilizasyon ve okuma beklemesi
+        // 5 saniye stabilizasyon ve okuma beklemesi
         int algilanan = waitForDetection();
+        
+        // Kutu okurken yanlışlıkla Küp okursa (Küp renklerini Kutu'ya çevir)
+        if (algilanan == 1) algilanan = 3; 
+        else if (algilanan == 2) algilanan = 4; 
+        else if (algilanan == 5) algilanan = 7; 
+        else if (algilanan == 6) algilanan = 8; 
+
         kutuHafizasi[i] = algilanan;
         kutuDolu[i] = false;
         
@@ -214,7 +227,7 @@ void loop() {
         // Küp okuma noktasına havadan güvenli geçiş yap
         guvenliGecis(cOkumaIdx, gripperOpenA, dly);
         
-        // 4 saniye bekle ve tespit et
+        // 5 saniye bekle ve tespit et
         int cubeColor = waitForDetection();
         
         // --- ESNEME/KURTARMA MANTIĞI ---
@@ -223,21 +236,6 @@ void loop() {
         else if (cubeColor == 4) cubeColor = 2; 
         else if (cubeColor == 7) cubeColor = 5; 
         else if (cubeColor == 8) cubeColor = 6; 
-
-        if (cubeColor == 0) {
-            Serial.print("SYS: Kup Alani "); Serial.print(i+1); Serial.println(" - YOK (OKUNAMADI) -- Yine de rastgele bos kutuya goturulecek!");
-        } else {
-            Serial.print("SYS: Kup Alani "); Serial.print(i+1); Serial.print(" - ");
-            Serial.print(typeToStr(cubeColor)); Serial.println(" -- alinmaya gidiliyor");
-        }
-
-        // Renk bulunsa da bulunmasa da ALMA pozisyonuna in
-        yavasSur(cAlmaIdx, gripperOpenA, dly);
-        delay(300);
-
-        motorlariSur(curA[0], curA[1], curA[2], curA[3], curA[4], gripperCloseA);
-        delay(500); 
-        curA[5] = gripperCloseA; 
 
         int targetBoxIdx = -1;
         int expectedBoxType = 0;
@@ -260,31 +258,39 @@ void loop() {
                 if(!kutuDolu[j]) { targetBoxIdx = j; break; }
             }
         }
-        
-        if (targetBoxIdx != -1) {
-            int targetCoordIdx = 27 + targetBoxIdx; // Bırakma: 27-34
-            kutuDolu[targetBoxIdx] = true; 
-            
-            Serial.print("SYS: Kup Hedef Kutuya Goturuluyor: Kutu "); Serial.println(targetBoxIdx+1);
 
-            // Bırakma noktasına güvenli (havadan) geçiş
-            guvenliGecis(targetCoordIdx, gripperCloseA, dly);
-            
-            motorlariSur(curA[0], curA[1], curA[2], curA[3], curA[4], gripperOpenA); 
-            delay(500);
-            curA[5] = gripperOpenA;
-            
-        } else {
-            Serial.println("SYS: Tum kutular dolu! Guvenli Alana Birakiliyor.");
-            guvenliGecis(35, gripperCloseA, dly);
-            
-            motorlariSur(curA[0], curA[1], curA[2], curA[3], curA[4], gripperOpenA); 
-            delay(500);
-            curA[5] = gripperOpenA;
+        // EĞER HİÇ BOŞ KUTU KALMADIYSA (Tüm 8 kutu dolduysa, 9. küpü hiç alma!)
+        if (targetBoxIdx == -1) {
+            Serial.print("SYS: Kup Alani "); Serial.print(i+1); Serial.println(" - BOS KUTU KALMADI! Bu kup atlanacak.");
+            continue; 
         }
 
-        // guvenliGecis her seferinde zaten yukarı kalkıp hareket ettiği için her küp sonrası
-        // tekrar 35'e git-gel yaparak zaman kaybetmesini ve boş yere süpürmesini engelledik.
+        if (cubeColor == 0) {
+            Serial.print("SYS: Kup Alani "); Serial.print(i+1); Serial.println(" - YOK (OKUNAMADI) -- Rastgele bos kutuya goturulecek!");
+        } else {
+            Serial.print("SYS: Kup Alani "); Serial.print(i+1); Serial.print(" - ");
+            Serial.print(typeToStr(cubeColor)); Serial.println(" -- alinmaya gidiliyor");
+        }
+
+        // Renk bulunsa da bulunmasa da ALMA pozisyonuna in
+        yavasSur(cAlmaIdx, gripperOpenA, dly);
+        delay(300);
+
+        motorlariSur(curA[0], curA[1], curA[2], curA[3], curA[4], gripperCloseA);
+        delay(500); 
+        curA[5] = gripperCloseA; 
+        
+        int targetCoordIdx = 27 + targetBoxIdx; // Bırakma: 27-34
+        kutuDolu[targetBoxIdx] = true; 
+        
+        Serial.print("SYS: Kup Hedef Kutuya Goturuluyor: Kutu "); Serial.println(targetBoxIdx+1);
+
+        // Bırakma noktasına güvenli (havadan) geçiş
+        guvenliGecis(targetCoordIdx, gripperCloseA, dly);
+        
+        motorlariSur(curA[0], curA[1], curA[2], curA[3], curA[4], gripperOpenA); 
+        delay(500);
+        curA[5] = gripperOpenA;
       }
       
       if(!stopFlag) {
