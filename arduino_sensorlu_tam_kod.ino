@@ -10,19 +10,13 @@ const int TABAN_MIN = 0;
 const int TABAN_MAX = 200;
 
 // --- KOORDİNAT HAFIZASI (36 NOKTA) ---
-// 0: Başlangıç
-// 1-9: Küp Okuma (9 adet)
-// 10-18: Küp Alma (9 adet)
-// 19-26: Kutu Okuma (8 adet)
-// 27-34: Kutu Bırakma (8 adet)
-// 35: Dönüş
 int poses[36][5];
 
 int speedLevel = 5;
 int gripperOpenA = 150;
 int gripperCloseA = 10;
 
-int kutuHafizasi[8] = {0}; // 0:Bilinmiyor/Yok, 1..8: Nesne Tipi
+int kutuHafizasi[8] = {0}; 
 bool kutuDolu[8] = {false};
 
 int curA[6] = {90, 90, 90, 90, 90, 90}; 
@@ -70,6 +64,29 @@ void yavasSur(int targetIdx, int gripperA, int hiz) {
               poses[targetIdx][3], poses[targetIdx][4], gripperA, hiz);
 }
 
+// ---------------------------------------------------------
+// YENİ: Çarpışmaları Önleyen Güvenli Geçiş Fonksiyonu
+// Önce yukarı kalkar, havada döner, sonra hedef noktaya iner
+// ---------------------------------------------------------
+void guvenliGecis(int targetIdx, int gripperA, int hiz) {
+  // GÜVENLİ TRANSİT POZİSYONU (KOL YUKARIDA VE DİRSEK GERİDE)
+  // Omuz açısı büyük = yukarı kalkar, Dirsek açısı küçük = geriye çekilir
+  int gOmuz = 100;
+  int gDirsek = 30;
+  
+  // 1. Bulunduğun taban açısında YUKARI KALK (Omuz ve Dirseği güvenli konuma getir)
+  araNoktaGit(curA[0], gOmuz, gDirsek, curA[3], curA[4], curA[5], hiz);
+  delay(200);
+
+  // 2. Havada iken hedef noktanın TABAN ve BİLEK açılarına DÖN
+  araNoktaGit(poses[targetIdx][0], gOmuz, gDirsek, poses[targetIdx][3], poses[targetIdx][4], gripperA, hiz);
+  delay(200);
+
+  // 3. Hedef noktanın tam hizasına geldikten sonra DİREKT AŞAĞI İN
+  yavasSur(targetIdx, gripperA, hiz);
+  delay(300);
+}
+
 void motorlariSur(int t, int o, int d, int br, int bp, int k) {
   t  = constrain(t  - OFFSET[0], TABAN_MIN, TABAN_MAX); 
   o  = constrain(o  - OFFSET[1], 0, 180);
@@ -102,8 +119,6 @@ void processSerial1() {
     String data = Serial1.readStringUntil('\n');
     data.trim();
     if (data.length() > 0) {
-      Serial.println(data); 
-      
       if (data.indexOf(">>> TESPIT:") != -1) {
         lastDetectionTime = millis();
         if (data.indexOf("BUYUK KIRMIZI KUP") != -1) lastDetection = 1;
@@ -120,18 +135,42 @@ void processSerial1() {
   }
 }
 
+String typeToStr(int type) {
+  if (type == 1) return "BUYUK KIRMIZI KUP";
+  if (type == 2) return "KUCUK KIRMIZI KUP";
+  if (type == 3) return "BUYUK KIRMIZI KUTU";
+  if (type == 4) return "KUCUK KIRMIZI KUTU";
+  if (type == 5) return "BUYUK MAVI KUP";
+  if (type == 6) return "KUCUK MAVI KUP";
+  if (type == 7) return "BUYUK MAVI KUTU";
+  if (type == 8) return "KUCUK MAVI KUTU";
+  return "YOK";
+}
+
 int waitForDetection() {
-  unsigned long startT = millis();
-  lastDetection = -1; 
-  while (millis() - startT < 1500 && !stopFlag) { 
+  // 1. Kameranın netleşmesi ve robot kolun titremesinin durması için 1.5 saniye bekle
+  unsigned long waitStart = millis();
+  while(millis() - waitStart < 1500 && !stopFlag) {
+    processSerial1(); 
+    checkStop();
+    delay(50);
+  }
+  
+  // 2. Şimdi okumaya başla (Toplam 4 saniyeye tamamlamak için 2.5 saniye boyunca dinle)
+  lastDetection = -1;
+  int detected = 0;
+  unsigned long readStart = millis();
+  while (millis() - readStart < 2500 && !stopFlag) {
     processSerial1();
     checkStop();
-    if (lastDetection != -1 && (millis() - lastDetectionTime < 500)) {
-      return lastDetection;
+    // YOK harici bir şey yakalarsan hafızada tut, ama 4 saniyelik süreyi tam bitir
+    if (lastDetection > 0) {
+      detected = lastDetection;
     }
     delay(50);
   }
-  return lastDetection == -1 ? 0 : lastDetection;
+  
+  return detected;
 }
 
 void loop() {
@@ -143,8 +182,6 @@ void loop() {
 
     if (input == "START") {
       stopFlag = false;
-      int gOmuz = poses[35][1];   
-      int gDirsek = poses[35][2]; 
       int dly = map(speedLevel, 1, 10, 35, 5); 
 
       Serial.println("SYS: Otonom Basladi - Kutu Taramasi");
@@ -153,19 +190,17 @@ void loop() {
       for(int i=0; i<8; i++) {
         if(stopFlag) break;
         int kIdx = 19 + i;
-        araNoktaGit(poses[kIdx][0], gOmuz, gDirsek, poses[kIdx][3], poses[kIdx][4], gripperOpenA, dly);
-        delay(200);
-        yavasSur(kIdx, gripperOpenA, dly);
-        delay(500); 
         
+        // Yukarı kalkarak kutu okuma noktasına in
+        guvenliGecis(kIdx, gripperOpenA, dly);
+        
+        // 3 saniye stabilizasyon ve okuma beklemesi
         int algilanan = waitForDetection();
         kutuHafizasi[i] = algilanan;
         kutuDolu[i] = false;
         
-        Serial.print("SYS: Kutu "); Serial.print(i+1); Serial.print(" Tipi: "); Serial.println(algilanan);
-
-        araNoktaGit(curA[0], gOmuz, gDirsek, curA[3], curA[4], gripperOpenA, dly);
-        delay(200);
+        Serial.print("SYS: Kutu "); Serial.print(i+1); Serial.print(" - ");
+        Serial.print(typeToStr(algilanan)); Serial.println(" -- kaydedildi");
       }
 
       Serial.println("SYS: Kutu Taramasi Bitti. Kup Tasima Basliyor.");
@@ -176,31 +211,27 @@ void loop() {
         int cOkumaIdx = 1 + i;
         int cAlmaIdx = 10 + i;
         
-        araNoktaGit(poses[cOkumaIdx][0], gOmuz, gDirsek, poses[cOkumaIdx][3], poses[cOkumaIdx][4], gripperOpenA, dly);
-        delay(200);
+        // Küp okuma noktasına havadan güvenli geçiş yap
+        guvenliGecis(cOkumaIdx, gripperOpenA, dly);
         
-        yavasSur(cOkumaIdx, gripperOpenA, dly);
-        delay(500); 
-        
+        // 3 saniye bekle ve tespit et
         int cubeColor = waitForDetection();
         
         if (cubeColor == 0) {
-            Serial.print("SYS: Kup Alani "); Serial.print(i+1); Serial.println(" Bos, Atlandi.");
-            araNoktaGit(curA[0], gOmuz, gDirsek, curA[3], curA[4], gripperOpenA, dly);
-            delay(200);
+            Serial.print("SYS: Kup Alani "); Serial.print(i+1); Serial.println(" - YOK -- atlandi");
             continue; 
         }
         
-        // Nesne bulundu, ALMA pozisyonuna in
+        Serial.print("SYS: Kup Alani "); Serial.print(i+1); Serial.print(" - ");
+        Serial.print(typeToStr(cubeColor)); Serial.println(" -- alinmaya gidiliyor");
+
+        // Nesne bulundu, ALMA pozisyonuna in (Zaten üzerinde olduğumuz için direkt inebiliriz)
         yavasSur(cAlmaIdx, gripperOpenA, dly);
-        delay(500);
+        delay(300);
 
         motorlariSur(curA[0], curA[1], curA[2], curA[3], curA[4], gripperCloseA);
         delay(500); 
         curA[5] = gripperCloseA; 
-        
-        araNoktaGit(curA[0], gOmuz, gDirsek, curA[3], curA[4], gripperCloseA, dly);
-        delay(200);
 
         int targetBoxIdx = -1;
         int expectedBoxType = 0;
@@ -218,36 +249,33 @@ void loop() {
             int targetCoordIdx = 27 + targetBoxIdx; // Bırakma: 27-34
             kutuDolu[targetBoxIdx] = true; 
             
-            Serial.print("SYS: Kup Hedef Kutuya Goturuluyor: "); Serial.println(targetBoxIdx+1);
+            Serial.print("SYS: Kup Hedef Kutuya Goturuluyor: Kutu "); Serial.println(targetBoxIdx+1);
 
-            araNoktaGit(poses[targetCoordIdx][0], gOmuz, gDirsek, poses[targetCoordIdx][3], poses[targetCoordIdx][4], gripperCloseA, dly);
-            delay(200);
+            // Bırakma noktasına güvenli (havadan) geçiş
+            guvenliGecis(targetCoordIdx, gripperCloseA, dly);
             
-            yavasSur(targetCoordIdx, gripperCloseA, dly);
-            delay(300);
             motorlariSur(curA[0], curA[1], curA[2], curA[3], curA[4], gripperOpenA); 
             delay(500);
             curA[5] = gripperOpenA;
             
-            araNoktaGit(curA[0], gOmuz, gDirsek, curA[3], curA[4], gripperOpenA, dly);
-            delay(200);
         } else {
             Serial.println("SYS: Eslesen Kutu Bulunamadi! Guvenli Alana Birakiliyor.");
-            araNoktaGit(poses[35][0], gOmuz, gDirsek, poses[35][3], poses[35][4], gripperCloseA, dly);
-            delay(200);
-            yavasSur(35, gripperOpenA, dly);
+            guvenliGecis(35, gripperCloseA, dly);
+            
+            motorlariSur(curA[0], curA[1], curA[2], curA[3], curA[4], gripperOpenA); 
             delay(500);
-            araNoktaGit(curA[0], gOmuz, gDirsek, curA[3], curA[4], gripperOpenA, dly);
+            curA[5] = gripperOpenA;
         }
 
+        // Her küp bırakıldıktan sonra mutlaka 35'e (Güvenli Dönüş) dön
         if (!stopFlag) {
-            yavasSur(35, gripperOpenA, dly);
+            guvenliGecis(35, gripperOpenA, dly);
         }
       }
       
       if(!stopFlag) {
         Serial.println("SYS: Otonom Gorev Tamamlandi.");
-        yavasSur(0, gripperOpenA, dly); 
+        guvenliGecis(0, gripperOpenA, dly); 
       } else {
         Serial.println("SYS: Otonom DURDURULDU.");
       }
